@@ -1,0 +1,129 @@
+# AI Infra Study
+
+A local-first learning website for backend engineers preparing for AI inference
+and model-serving infrastructure roles. The website is in Chinese; linked
+courses, papers and coding exercises may be in English.
+
+## Clone and run
+
+Install [Git](https://git-scm.com/downloads) and
+[Node.js 22 or newer](https://nodejs.org/), including npm.
+These commands work in PowerShell on Windows and in macOS/Linux terminals:
+
+```text
+git clone https://github.com/xinni930611/ai-infra-study.git
+cd ai-infra-study
+npm start
+```
+
+Open **http://127.0.0.1:4173**. Stop the server with **Ctrl+C**.
+No `npm install`, build step, Python, API key or database is needed to run the
+website. The server uses only Node.js built-in modules and listens on loopback,
+not your network interfaces.
+
+If port 4173 is in use:
+
+```text
+npm start -- --port 4174
+```
+
+If PowerShell blocks `npm.ps1`, use `npm.cmd start` instead; there is no need to
+change your execution policy. `node server.mjs` also starts the website directly.
+
+## Using the website
+
+- Select the learning plan on the homepage to open its first unfinished cycle.
+- Read each material and expand its own self-test questions and answer notes.
+- Hover or focus the two small material chips for reading scope and selection rationale.
+- Complete a cycle to advance, or use the right-hand contents list to jump freely.
+- Completed cycles can be marked unfinished again.
+- Each main cycle includes three algorithm problems with links and folded hints.
+
+### What is included
+
+- The existing 23-cycle plan: P1-P3 ML primers followed by C1-C20.
+- Full materials and per-material self-tests for P1-P3 and C1-C3. Required
+  materials are videos wherever a comparable video exists, linked with start
+  timestamps when only part of a lecture is needed. Equivalent articles, book
+  chapters and papers are usually kept as optional readings and do not count
+  toward the estimated study time.
+- Outlines for C4-C20, explicitly labeled as not yet fully prepared.
+- An optional appendix: A1, tensor-level backpropagation by hand (makemore
+  Part 3 and Part 4); A2, a math refresher on calculus, linear algebra,
+  softmax and cross-entropy, and probability, using 3Blue1Brown, StatQuest
+  and Karpathy videos; A3, tensor shapes and
+  N-dimensional broadcasting with shape-reasoning exercises; and A4, a
+  repeatable exercise in deriving an RNN's backward pass by hand. Appendix
+  cycles have no algorithm problems and do not count toward plan progress.
+- 69 algorithm practice links.
+- Two progressive coding exercises, including stubs, tests and reference solutions.
+
+Courses, videos, papers and LeetCode statements are linked to their original
+publishers, not mirrored. Internet access is needed to visit those resources.
+
+### Progress and multiple computers
+
+Completion status stays in browser `localStorage`, under
+`study-site.progress.v1`. It is **not committed to Git, sent to the server or
+automatically synchronized across computers**. A new computer starts with fresh
+progress even though it has the same learning plan.
+
+Use the same browser and URL to retain local progress. `localhost`, `127.0.0.1`,
+different ports, and opening `index.html` directly all use different browser
+storage origins. Clearing browser data also clears progress.
+
+## Coding exercises
+
+The bundled exercises require **Python 3.10+**, but the website does not.
+Open the exercise README before editing `solution.py`. For example on Windows:
+
+```powershell
+cd problems\p1-in-memory-db
+py run_tests.py 1
+py run_tests.py
+```
+
+On macOS/Linux:
+
+```sh
+cd problems/p1-in-memory-db
+python3 run_tests.py 1
+python3 run_tests.py
+```
+
+The optional level runs all levels up to that number. Unfinished stubs are
+expected to fail. Reference implementations are in each exercise's `reference`
+directory; compare them after attempting the exercise.
+
+The separate Google Python Class exercises downloaded during tutoring are not
+part of this website repository. Their official download is available from
+[Google's setup page](https://developers.google.com/edu/python/set-up).
+
+## Development
+
+```text
+npm test
+```
+
+Tests use Node's built-in runner and need neither dependencies nor internet
+access. They check the curriculum structure, local assets, and the HTTP server.
+They do not run or solve the intentionally unfinished Python exercises.
+
+Edit `data/plans.js` to maintain plans, phases, materials, questions and algorithm
+assignments. Keep plan/cycle IDs stable because saved progress references them.
+Material self-tests belong inside `material.selfTest`, not at cycle level.
+Prefer a verified video as the required material and mark the text equivalent
+`optional: true`.
+Mark optional extras with `appendix: true`; they must come after all main cycles.
+
+```text
+index.html           Website entry point
+assets/              Browser JavaScript and responsive styles
+data/plans.js        Learning plans and practice links
+problems/            Progressive Python coding exercises
+server.mjs           Dependency-free local static server
+test/                Offline Node.js tests
+```
+
+Run `git pull --ff-only` to fetch later curriculum updates, then refresh the page.
+Do not discard uncommitted exercise solutions when updating.

@@ -1,0 +1,423 @@
+(function () {
+  "use strict";
+
+  const PLANS = window.STUDY_PLANS || [];
+  const STORAGE_KEY = "study-site.progress.v1";
+  const app = document.getElementById("app");
+
+  // ---------------------------------------------------------------- progress
+
+  function loadAll() {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveAll(all) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+    } catch (_) {
+      /* storage unavailable: progress lives for this page load only */
+    }
+  }
+
+  function completedMap(planId) {
+    const entry = loadAll()[planId];
+    return (entry && entry.completed) || {};
+  }
+
+  function setCompleted(planId, cycleId, done) {
+    const all = loadAll();
+    const entry = all[planId] || { completed: {} };
+    if (done) entry.completed[cycleId] = new Date().toISOString();
+    else delete entry.completed[cycleId];
+    all[planId] = entry;
+    saveAll(all);
+  }
+
+  // Appendix cycles are optional extras: they never count toward progress.
+  function mainCycles(plan) {
+    return plan.cycles.filter((c) => !c.appendix);
+  }
+
+  // The cycle being studied = the first main cycle not yet completed.
+  function currentCycle(plan) {
+    const done = completedMap(plan.id);
+    return mainCycles(plan).find((c) => !done[c.id]) || null;
+  }
+
+  function doneCount(plan) {
+    const done = completedMap(plan.id);
+    return mainCycles(plan).filter((c) => done[c.id]).length;
+  }
+
+  // ---------------------------------------------------------------- helpers
+
+  function esc(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    })[ch]);
+  }
+
+  // Escape first, then allow `code`, **bold** and bare https links.
+  function fmt(value) {
+    return esc(value)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/https:\/\/[A-Za-z0-9\-._~:/?#@!$&;=%+]+/g, (url) =>
+        '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + "</a>");
+  }
+
+  function code(cycle) {
+    return cycle.id.toUpperCase();
+  }
+
+  function planHref(plan) {
+    return "#/plan/" + encodeURIComponent(plan.id);
+  }
+
+  function cycleHref(plan, cycle) {
+    return planHref(plan) + "/" + encodeURIComponent(cycle.id);
+  }
+
+  function formatMinutes(total) {
+    if (total < 60) return "约 " + total + " 分钟";
+    const hours = Math.round((total / 60) * 2) / 2;
+    return "约 " + hours + " 小时";
+  }
+
+  function formatDate(iso) {
+    const d = new Date(iso);
+    if (isNaN(d)) return "";
+    const pad = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+
+  function readingMinutes(cycle) {
+    return (cycle.materials || [])
+      .filter((m) => !m.optional)
+      .reduce((sum, m) => sum + (m.minutes || 0), 0);
+  }
+
+  function progressBar(done, total, extraClass) {
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    return (
+      '<div class="progress ' + (extraClass || "") + '" role="progressbar" aria-valuemin="0" aria-valuemax="' +
+      total + '" aria-valuenow="' + done + '" aria-label="完成进度">' +
+      '<div class="progress-bar" style="width:' + pct + '%"></div></div>'
+    );
+  }
+
+  // ---------------------------------------------------------------- views
+
+  function renderHome() {
+    document.title = "学习计划";
+    app.innerHTML =
+      '<header class="topbar"><div class="topbar-inner">' +
+      '<a class="brand" href="#/">📘 学习计划</a></div></header>' +
+      '<main class="home">' +
+      "<h1>选择学习计划</h1>" +
+      '<p class="muted">选中计划后，会直接跳到你正在学或下一步要学的周期。</p>' +
+      '<div class="plan-grid">' + PLANS.map(planCard).join("") + "</div>" +
+      "</main>";
+  }
+
+  function planCard(plan) {
+    const total = mainCycles(plan).length;
+    const done = doneCount(plan);
+    const cur = currentCycle(plan);
+    let cta;
+    if (done === 0) cta = "开始学习";
+    else if (cur) cta = "继续：" + code(cur) + " " + cur.title;
+    else cta = "全部完成 · 回顾";
+    return (
+      '<a class="plan-card" href="' + planHref(plan) + '">' +
+      '<div class="plan-card-head"><h2>' + esc(plan.title) + "</h2></div>" +
+      '<p class="plan-summary">' + fmt(plan.summary) + "</p>" +
+      '<div class="plan-meta">' + esc(plan.cadence) + "</div>" +
+      progressBar(done, total) +
+      '<div class="plan-card-foot"><span class="muted">已完成 ' + done + " / " + total + "</span>" +
+      '<span class="cta">' + esc(cta) + " →</span></div>" +
+      "</a>"
+    );
+  }
+
+  function renderNotFound() {
+    document.title = "未找到";
+    app.innerHTML =
+      '<header class="topbar"><div class="topbar-inner"><a class="brand" href="#/">📘 学习计划</a></div></header>' +
+      '<main class="home"><h1>页面不存在</h1><p><a href="#/">返回所有计划</a></p></main>';
+  }
+
+  function renderCycle(plan, cycle) {
+    const index = plan.cycles.indexOf(cycle);
+    const prev = plan.cycles[index - 1];
+    // Main cycles advance to the next main cycle, so the appendix never becomes "next".
+    const next = plan.cycles.slice(index + 1).find((c) => Boolean(c.appendix) === Boolean(cycle.appendix));
+    const done = completedMap(plan.id);
+    const isDone = Boolean(done[cycle.id]);
+    const cur = currentCycle(plan);
+    const phase = plan.phases.find((p) => p.id === cycle.phase);
+    const total = mainCycles(plan).length;
+    const doneTotal = doneCount(plan);
+
+    let status;
+    if (isDone) status = '<span class="chip chip-done">已完成</span>';
+    else if (cur === cycle) status = '<span class="chip chip-current">进行中</span>';
+    else status = '<span class="chip">未开始</span>';
+
+    const chips = [
+      status,
+      cycle.appendix
+        ? '<span class="chip">附录 · 选学，不计入总进度</span>'
+        : '<span class="chip">⏱ ' + esc(plan.effort || "3 天") + "</span>",
+    ];
+    if (!cycle.ready) chips.push('<span class="chip chip-pending">学习材料准备中</span>');
+
+    document.title = code(cycle) + " · " + cycle.title;
+    app.innerHTML =
+      '<header class="topbar"><div class="topbar-inner">' +
+      '<a class="brand" href="#/">← 所有计划</a>' +
+      '<span class="topbar-title">' + esc(plan.title) + "</span>" +
+      '<span class="topbar-progress"><span class="muted">' + doneTotal + " / " + total + "</span>" +
+      progressBar(doneTotal, total, "progress-sm") + "</span>" +
+      "</div></header>" +
+      '<div class="layout">' +
+      '<main class="content">' +
+      '<div class="crumb">' + esc(phase ? phase.title : "") + "</div>" +
+      '<h1><span class="cycle-code">' + code(cycle) + "</span>" + esc(cycle.title) + "</h1>" +
+      '<div class="chips">' + chips.join("") + "</div>" +
+      '<p class="goal">' + fmt(cycle.goal) + "</p>" +
+      (cycle.ready ? learningSections(cycle) : outlineSections(cycle)) +
+      (cycle.coding ? codingSection(cycle.coding) : "") +
+      algorithmSection((plan.algorithms || {})[cycle.id] || []) +
+      actions(plan, cycle, prev, next, isDone, done[cycle.id]) +
+      "</main>" +
+      toc(plan, cycle, done, cur) +
+      "</div>";
+
+    bindCycleEvents(plan, cycle, next);
+    window.scrollTo(0, 0);
+    const active = app.querySelector(".toc-item.active");
+    const aside = app.querySelector(".toc");
+    if (active && aside) aside.scrollTop = Math.max(0, active.offsetTop - aside.clientHeight / 2);
+  }
+
+  function learningSections(cycle) {
+    return (
+      '<section class="section"><h2>📚 学习材料<span class="section-meta">必读' +
+      formatMinutes(readingMinutes(cycle)) + "</span></h2>" +
+      '<p class="muted">每份材料学完后，展开它下面的“学完自测”先自己回答，再对照要点。</p>' +
+      '<ol class="materials">' + cycle.materials.map(materialItem).join("") + "</ol></section>" +
+      (cycle.practice ? practiceSection(cycle.practice) : "")
+    );
+  }
+
+  function algorithmSection(items) {
+    if (!items.length) return "";
+    return (
+      '<section class="section"><h2>🧩 算法题<span class="section-meta">' + items.length + " 题 · 每天 1 题</span></h2>" +
+      '<p class="muted">先独立思考：Medium 约 25 分钟、Hard 约 40 分钟还没思路再看提示；仍卡住就搜索“NeetCode + 题名”看讲解视频，3 天后再重做一遍。</p>' +
+      '<ol class="algos">' + items.map(algorithmItem).join("") + "</ol></section>"
+    );
+  }
+
+  function algorithmItem(p) {
+    const level = String(p.difficulty).toLowerCase();
+    return (
+      '<li class="algo">' +
+      '<div class="algo-head">' +
+      '<span class="diff diff-' + esc(level) + '">' + esc(p.difficulty) + "</span>" +
+      '<a href="https://leetcode.com/problems/' + encodeURIComponent(p.slug) + '/" target="_blank" rel="noopener noreferrer">' +
+      esc(p.title) + " ↗</a>" +
+      '<span class="badge badge-optional">' + esc(p.pattern) + "</span>" +
+      "</div>" +
+      (p.tie ? '<div class="algo-tie">💡 ' + fmt(p.tie) + "</div>" : "") +
+      '<details class="reveal"><summary>思路提示</summary><div class="a">' + fmt(p.hint) + "</div></details>" +
+      "</li>"
+    );
+  }
+
+  function materialItem(m) {
+    return (
+      '<li class="material' + (m.optional ? " is-optional" : "") + '">' +
+      '<div class="material-top">' +
+      '<div class="material-main">' +
+      '<div class="material-head">' +
+      '<span class="badge">' + esc(m.type) + "</span>" +
+      '<a href="' + esc(m.url) + '" target="_blank" rel="noopener noreferrer">' + esc(m.title) + " ↗</a>" +
+      (m.optional ? '<span class="badge badge-optional">选读</span>' : "") +
+      "</div>" +
+      '<div class="material-meta">' + esc(m.source) + " · " + formatMinutes(m.minutes) + "</div>" +
+      "</div>" +
+      '<div class="material-tips">' + hoverTip("读什么", m.scope) + hoverTip("为什么选它", m.why) + "</div>" +
+      "</div>" +
+      materialTest(m.selfTest || []) +
+      "</li>"
+    );
+  }
+
+  // Small chip that reveals its text on hover or keyboard focus.
+  function hoverTip(label, text) {
+    if (!text) return "";
+    return (
+      '<span class="tip" tabindex="0">' + esc(label) +
+      '<span class="tip-body" role="tooltip">' + fmt(text) + "</span></span>"
+    );
+  }
+
+  function materialTest(items) {
+    if (!items.length) return "";
+    return (
+      '<details class="mat-test"><summary>📝 学完自测 · ' + items.length + " 题</summary>" +
+      '<ol class="mat-q">' +
+      items.map((it) =>
+        '<li><div class="q">' + fmt(it.q) + "</div>" +
+        '<details class="reveal"><summary>查看答案要点</summary><div class="a">' + fmt(it.a) + "</div></details></li>"
+      ).join("") +
+      "</ol></details>"
+    );
+  }
+
+  function practiceSection(p) {
+    return (
+      '<section class="section"><h2>🛠 动手产出<span class="section-meta">' + formatMinutes(p.minutes) + "</span></h2>" +
+      '<div class="card"><h3>' + esc(p.title) + "</h3>" +
+      (p.intro ? '<p class="muted">' + fmt(p.intro) + "</p>" : "") +
+      '<ul class="steps">' + p.steps.map((s) => "<li>" + fmt(s) + "</li>").join("") + "</ul>" +
+      (p.answer
+        ? '<details class="reveal"><summary>展开参考答案</summary><ul class="steps">' +
+          p.answer.map((s) => "<li>" + fmt(s) + "</li>").join("") + "</ul></details>"
+        : "") +
+      "</div></section>"
+    );
+  }
+
+  function outlineSections(cycle) {
+    return (
+      '<div class="notice">本周期的学习材料和自测题还在准备中：等你确认 C1–C3 的材料质量后再补齐。下面是本周期的大纲。</div>' +
+      '<section class="section"><h2>🧭 本周期大纲</h2><div class="card">' +
+      '<ul class="steps">' + (cycle.outline || []).map((s) => "<li>" + fmt(s) + "</li>").join("") + "</ul>" +
+      (cycle.deliverable ? '<p class="deliverable"><strong>产出：</strong>' + fmt(cycle.deliverable) + "</p>" : "") +
+      "</div></section>"
+    );
+  }
+
+  function codingSection(c) {
+    const base = c.folder.replace(/\/$/, "");
+    return (
+      '<section class="section"><h2>💻 编码练习<span class="section-meta">限时 ' + c.minutes + " 分钟</span></h2>" +
+      '<div class="card"><h3>' + esc(c.title) + "</h3>" +
+      "<p>" + fmt(c.summary) + "</p>" +
+      '<ul class="steps">' +
+      '<li>题目：<a href="' + esc(base) + '/README.md" target="_blank" rel="noopener">README.md ↗</a>（每做完一级再往下读）</li>' +
+      '<li>在 <code>' + esc(base) + '/solution.py</code> 里写代码。</li>' +
+      "<li>在题目目录下运行 <code>python run_tests.py 1</code> 测第 1 级；不带参数测全部 4 级。</li>" +
+      "<li><code>reference/</code> 里是参考解，做完再看。</li>" +
+      "</ul></div></section>"
+    );
+  }
+
+  function actions(plan, cycle, prev, next, isDone, doneAt) {
+    const prevLink = prev
+      ? '<a class="btn btn-ghost" href="' + cycleHref(plan, prev) + '">← ' + code(prev) + "</a>"
+      : "<span></span>";
+    let main;
+    if (isDone) {
+      main =
+        '<div class="done-box"><span>✓ 已于 ' + esc(formatDate(doneAt)) + " 完成</span>" +
+        '<button type="button" class="link-btn" data-action="undo">标记为未完成</button></div>' +
+        (next
+          ? '<a class="btn btn-primary" href="' + cycleHref(plan, next) + '">下一周期：' + code(next) + " →</a>"
+          : '<a class="btn btn-primary" href="#/">返回所有计划</a>');
+    } else {
+      main =
+        '<button type="button" class="btn btn-primary" data-action="complete">' +
+        (next ? "完成本周期，进入 " + code(next) + " →" : "完成本周期 🎉") + "</button>";
+    }
+    return '<div class="actions">' + prevLink + '<div class="actions-main">' + main + "</div></div>";
+  }
+
+  function toc(plan, active, done, cur) {
+    const groups = plan.phases.map((phase) => {
+      const items = plan.cycles.filter((c) => c.phase === phase.id).map((c) => {
+        let state = "pending";
+        if (done[c.id]) state = "done";
+        else if (c === cur) state = "current";
+        const isActive = c === active;
+        return (
+          '<li><a class="toc-item ' + state + (isActive ? " active" : "") + '" href="' + cycleHref(plan, c) + '"' +
+          ' title="' + esc(code(c) + " · " + c.title) + '"' +
+          (isActive ? ' aria-current="page"' : "") + ">" +
+          '<span class="toc-dot" aria-hidden="true"></span>' +
+          '<span class="toc-code">' + code(c) + "</span>" +
+          '<span class="toc-title">' + esc(c.title) + "</span>" +
+          (c.ready ? "" : '<span class="toc-tag">大纲</span>') +
+          "</a></li>"
+        );
+      });
+      return '<div class="toc-phase"><div class="toc-phase-title">' + esc(phase.title) + "</div><ul>" + items.join("") + "</ul></div>";
+    });
+    return (
+      '<aside class="toc" aria-label="周期目录">' +
+      '<div class="toc-head"><span>全部周期</span><span class="muted">' + doneCount(plan) + " / " + mainCycles(plan).length + " 完成</span></div>" +
+      '<div class="toc-legend"><span><i class="dot done"></i>已完成</span><span><i class="dot current"></i>进行中</span><span><i class="dot pending"></i>未开始</span></div>' +
+      groups.join("") +
+      "</aside>"
+    );
+  }
+
+  function bindCycleEvents(plan, cycle, next) {
+    const completeBtn = app.querySelector('[data-action="complete"]');
+    if (completeBtn) {
+      completeBtn.addEventListener("click", () => {
+        setCompleted(plan.id, cycle.id, true);
+        if (next) location.hash = cycleHref(plan, next);
+        else render();
+      });
+    }
+    const undoBtn = app.querySelector('[data-action="undo"]');
+    if (undoBtn) {
+      undoBtn.addEventListener("click", () => {
+        setCompleted(plan.id, cycle.id, false);
+        render();
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------- router
+
+  function parseRoute() {
+    const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+    if (parts[0] === "plan" && parts[1]) {
+      return { name: parts[2] ? "cycle" : "plan", planId: parts[1], cycleId: parts[2] };
+    }
+    return { name: parts.length ? "notfound" : "home" };
+  }
+
+  function render() {
+    const route = parseRoute();
+    if (route.name === "home") return renderHome();
+    if (route.name === "notfound") return renderNotFound();
+    const plan = PLANS.find((p) => p.id === route.planId);
+    if (!plan) return renderNotFound();
+    if (route.name === "plan") {
+      const main = mainCycles(plan);
+      const target = currentCycle(plan) || main[main.length - 1] || plan.cycles[0];
+      location.replace(cycleHref(plan, target));
+      return;
+    }
+    const cycle = plan.cycles.find((c) => c.id === route.cycleId);
+    if (!cycle) return renderNotFound();
+    renderCycle(plan, cycle);
+  }
+
+  window.addEventListener("hashchange", render);
+  render();
+})();
