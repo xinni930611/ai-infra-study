@@ -878,61 +878,6 @@ window.STUDY_PLANS = [
           },
           {
             type: "视频",
-            title: "The Narrated Transformer Language Model",
-            source: "Jay Alammar",
-            url: "https://www.youtube.com/watch?v=-QH8fRhqFHM",
-            minutes: 30,
-            scope: "全看，约 30 分钟。",
-            why: "《The Illustrated Transformer》《The Illustrated GPT-2》作者本人的讲解。按 GPT 这类 decoder-only 模型的顺序走一遍，讲了训练样本怎么构造、Transformer block 的两个组件、tokenize、embedding 和输出投影。",
-            selfTest: [
-              {
-                q: "GPT-2、GPT-3 在结构上和原始 Transformer（encoder-decoder）有什么不同？",
-                a: "只由 decoder block 一层层堆叠而成，没有 encoder，是纯 decoder-only 的语言模型。",
-              },
-              {
-                q: "训练样本是怎样从一段文本里构造出来的？",
-                a: "在文本上滑动窗口，前面若干个 token 作为输入，紧接着的下一个 token 作为标签。模型预测错了就算出误差、更新参数，在海量文本上重复这个过程，就是预训练。",
-              },
-              {
-                q: "Transformer block 的两个组件各负责什么？用视频里的例子说明。",
-                a: "前馈网络（FFNN，GPT 论文里叫 MLP）记住“哪些词常跟在哪些词后面”，比如看到 “The Shawshank” 就能接出 “Redemption”。self-attention 解决“这个词指的是谁”，比如 “The chicken didn't cross the road because it” 里的 it，要先看前文才知道指的是鸡还是路。每个位置先经过 self-attention，再进前馈网络。",
-              },
-              {
-                q: "最后一层的向量怎样变成下一个词？greedy 和采样有什么区别？",
-                a: "乘以一个矩阵，投影成词表大小（约 5 万）的一组分数，也就是 logits，再经过 softmax 变成概率。greedy 每次都取概率最高的词，容易陷入重复。实际中常从概率最高的若干个词（比如前 5 个或前 50 个）里按概率采样。",
-              },
-            ],
-          },
-          {
-            type: "文章",
-            title: "The Illustrated GPT-2",
-            source: "Jay Alammar",
-            url: "https://jalammar.github.io/illustrated-gpt2/",
-            minutes: 60,
-            optional: true,
-            scope: "上面视频的图解版。精读 Part #1（GPT2 And Language Modeling）和 Part #2（The Illustrated Self-Attention，含 masked self-attention），Part 3 可跳过。",
-            why: "用图把 decoder-only 结构一步步拆开，比视频多讲了 masked self-attention 的计算细节。",
-            selfTest: [
-              {
-                q: "GPT-2 在结构上和原始 Transformer（encoder-decoder）有什么不同？",
-                a: "只由 decoder block 堆叠而成，去掉了 encoder 和 encoder-decoder attention，是纯 decoder-only 的语言模型。",
-              },
-              {
-                q: "文中说的 auto-regression 指什么？",
-                a: "每生成一个 token，就把它追加到输入序列末尾，作为下一步的输入，如此循环。",
-              },
-              {
-                q: "masked self-attention 和普通 self-attention 有什么区别？",
-                a: "masked 版本不允许一个位置关注它右边（之后）的 token：在 softmax 前把这些位置的分数屏蔽掉，只能看见自己和之前的 token。",
-              },
-              {
-                q: "文中提到，GPT-2 生成新词时为什么不需要重新计算之前 token 的 self-attention？",
-                a: "每一层 self-attention 都会保留已处理 token 的 key 和 value 向量；处理新 token 时只需为新 token 计算 query / key / value，再与保留的 key / value 做 attention。这就是 KV cache 的雏形，C2 会亲手实现。",
-              },
-            ],
-          },
-          {
-            type: "视频",
             title: "Mastering LLM Inference Optimization: From Theory to Cost Effective Deployment",
             source: "Mark Moyou（NVIDIA）· AI Engineer World's Fair",
             url: "https://www.youtube.com/watch?v=9tvJ_GYJA-o&t=166s",
