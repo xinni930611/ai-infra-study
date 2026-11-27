@@ -25,6 +25,7 @@ test("plans have unique cycles, material-level questions and valid algorithm set
     const phaseIds = new Set(plan.phases.map((phase) => phase.id));
     assert.equal(phaseIds.size, plan.phases.length);
     const cycleIds = new Set();
+    const allCycleIds = new Set(plan.cycles.map((cycle) => cycle.id));
     const slugs = new Set();
     let seenAppendix = false;
     for (const cycle of plan.cycles) {
@@ -36,7 +37,21 @@ test("plans have unique cycles, material-level questions and valid algorithm set
       assert.equal(cycle.selfTest, undefined, `${label}: self-tests belong to materials`);
       if (cycle.appendix) seenAppendix = true;
       else assert.ok(!seenAppendix, `${label}: appendix cycles must come last`);
-      if (cycle.ready) {
+      if (cycle.glossary) {
+        assert.ok(cycle.appendix, `${label}: glossaries live in the appendix`);
+        const terms = new Set();
+        for (const group of cycle.glossary) {
+          assert.ok(group.title && group.terms.length > 0, label);
+          for (const item of group.terms) {
+            assert.ok(item.term && item.def, `${label}: ${item.term}`);
+            assert.ok(!terms.has(item.term), `${label}: duplicate term ${item.term}`);
+            terms.add(item.term);
+            if (item.where !== undefined) {
+              assert.ok(allCycleIds.has(item.where), `${label}: ${item.term} points to unknown cycle ${item.where}`);
+            }
+          }
+        }
+      } else if (cycle.ready) {
         assert.ok(cycle.materials.length > 0, label);
         assert.ok(cycle.practice.steps.length > 0, label);
         for (const material of cycle.materials) {
@@ -81,8 +96,8 @@ test("plans have unique cycles, material-level questions and valid algorithm set
 test("the existing curriculum is included in order", () => {
   const plan = plans.find((item) => item.id === "ai-infra-inference");
   const main = ["p1", "p2", "p3", ...Array.from({ length: 20 }, (_, i) => `c${i + 1}`)];
-  assert.deepEqual(Array.from(plan.cycles, (cycle) => cycle.id), [...main, "a1", "a2", "a3", "a4"]);
-  assert.deepEqual(Array.from(plan.cycles.filter((cycle) => cycle.appendix), (cycle) => cycle.id), ["a1", "a2", "a3", "a4"]);
+  assert.deepEqual(Array.from(plan.cycles, (cycle) => cycle.id), [...main, "a1", "a2", "a3", "a4", "a5"]);
+  assert.deepEqual(Array.from(plan.cycles.filter((cycle) => cycle.appendix), (cycle) => cycle.id), ["a1", "a2", "a3", "a4", "a5"]);
   assert.equal(plan.cycles.filter((cycle) => cycle.ready && !cycle.appendix).length, 6);
   assert.equal(Object.values(plan.algorithms).flat().length, 69);
 });

@@ -330,6 +330,22 @@ code {
 .reveal .a, .reveal .steps { margin-top: 8px; padding: 10px 14px; background: var(--surface-2); border-radius: 8px; }
 .reveal .steps { padding-left: 32px; }
 
+/* ------------------------------------------------------------ glossary */
+
+.terms { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+
+.term {
+  padding: 10px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.term-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.term-name { font-weight: 600; }
+.term-head .chip { flex: none; text-decoration: none; }
+.term .reveal { margin-top: 4px; }
+
 /* ------------------------------------------------------------ algorithm problems */
 
 .algos { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }

@@ -52,8 +52,10 @@ change your execution policy. `node server.mjs` also starts the website directly
   Part 3 and Part 4); A2, a math refresher on calculus, linear algebra,
   softmax and cross-entropy, and probability, using 3Blue1Brown, StatQuest
   and Karpathy videos; A3, tensor shapes and
-  N-dimensional broadcasting with shape-reasoning exercises; and A4, a
-  repeatable exercise in deriving an RNN's backward pass by hand. Appendix
+  N-dimensional broadcasting with shape-reasoning exercises; A4, a
+  repeatable exercise in deriving an RNN's backward pass by hand; and A5, a
+  glossary of about 150 terms across the whole plan, with folded definitions
+  for self-checking and a link to the cycle that teaches each term. Appendix
   cycles have no algorithm problems and do not count toward plan progress.
 - 69 algorithm practice links.
 - Two progressive coding exercises, including stubs, tests and reference solutions.
@@ -115,6 +117,9 @@ Material self-tests belong inside `material.selfTest`, not at cycle level.
 Prefer a verified video as the required material and mark the text equivalent
 `optional: true`.
 Mark optional extras with `appendix: true`; they must come after all main cycles.
+An appendix cycle can carry a `glossary` (groups of `{ term, def, where }`)
+instead of materials; `where` is the ID of the cycle that teaches the term, and
+terms without it are shown as outside the plan.
 
 ```text
 index.html           Website entry point

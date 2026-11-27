@@ -194,7 +194,9 @@
       '<h1><span class="cycle-code">' + code(cycle) + "</span>" + esc(cycle.title) + "</h1>" +
       '<div class="chips">' + chips.join("") + "</div>" +
       '<p class="goal">' + fmt(cycle.goal) + "</p>" +
-      (cycle.ready ? learningSections(cycle) : outlineSections(cycle)) +
+      (cycle.glossary
+        ? glossarySections(plan, cycle)
+        : cycle.ready ? learningSections(cycle) : outlineSections(cycle)) +
       (cycle.coding ? codingSection(cycle.coding) : "") +
       algorithmSection((plan.algorithms || {})[cycle.id] || []) +
       actions(plan, cycle, prev, next, isDone, done[cycle.id]) +
@@ -216,6 +218,31 @@
       '<p class="muted">每份材料学完后，展开它下面的“学完自测”先自己回答，再对照要点。</p>' +
       '<ol class="materials">' + cycle.materials.map(materialItem).join("") + "</ol></section>" +
       (cycle.practice ? practiceSection(cycle.practice) : "")
+    );
+  }
+
+  // Definitions stay folded so the glossary works as a self-check.
+  function glossarySections(plan, cycle) {
+    const total = cycle.glossary.reduce((sum, group) => sum + group.terms.length, 0);
+    return (
+      '<p class="muted">共 ' + total + " 个术语。先只看术语，用一两句话说出它是什么、为什么需要它，再展开核对。" +
+      "说不清的，点右边的周期编号回去补；标“计划外”的表示计划里没有专门讲，这里的解释就是全部。</p>" +
+      cycle.glossary.map((group) =>
+        '<section class="section"><h2>' + esc(group.title) +
+        '<span class="section-meta">' + group.terms.length + " 个</span></h2>" +
+        '<ul class="terms">' + group.terms.map((t) => glossaryItem(plan, t)).join("") + "</ul></section>"
+      ).join("")
+    );
+  }
+
+  function glossaryItem(plan, t) {
+    const target = t.where ? plan.cycles.find((c) => c.id === t.where) : null;
+    const where = target
+      ? '<a class="chip" href="' + cycleHref(plan, target) + '" title="' + esc(target.title) + '">' + code(target) + "</a>"
+      : '<span class="chip">计划外</span>';
+    return (
+      '<li class="term"><div class="term-head"><span class="term-name">' + fmt(t.term) + "</span>" + where + "</div>" +
+      '<details class="reveal"><summary>查看解释</summary><div class="a">' + fmt(t.def) + "</div></details></li>"
     );
   }
 
