@@ -54,7 +54,7 @@ change your execution policy. `node server.mjs` also starts the website directly
   and Karpathy videos; A3, tensor shapes and
   N-dimensional broadcasting with shape-reasoning exercises; A4, a
   repeatable exercise in deriving an RNN's backward pass by hand; and A5, a
-  glossary of about 150 terms across the whole plan, with folded definitions
+  glossary of about 200 terms across the whole plan, with folded definitions
   for self-checking and a link to the cycle that teaches each term. Appendix
   cycles have no algorithm problems and do not count toward plan progress.
 - 69 algorithm practice links.
