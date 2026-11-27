@@ -9,7 +9,9 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const context = { window: {} };
 const source = readFileSync(join(root, "data", "plans.js"), "utf8");
 runInNewContext(source, context);
+runInNewContext(readFileSync(join(root, "assets", "cards.js"), "utf8"), context);
 const plans = context.window.STUDY_PLANS;
+const { StudyCards } = context.window;
 
 test("browser scripts parse and content has no machine-specific dependencies", () => {
   new Script(readFileSync(join(root, "assets", "app.js"), "utf8"));
@@ -44,6 +46,7 @@ test("plans have unique cycles, material-level questions and valid algorithm set
           assert.ok(group.title && group.terms.length > 0, label);
           for (const item of group.terms) {
             assert.ok(item.term && item.def, `${label}: ${item.term}`);
+            assert.ok(item.cue === undefined || (typeof item.cue === "string" && item.cue), `${label}: ${item.term} cue`);
             assert.ok(!terms.has(item.term), `${label}: duplicate term ${item.term}`);
             terms.add(item.term);
             if (item.where !== undefined) {
@@ -100,4 +103,36 @@ test("the existing curriculum is included in order", () => {
   assert.deepEqual(Array.from(plan.cycles.filter((cycle) => cycle.appendix), (cycle) => cycle.id), ["a1", "a2", "a3", "a4", "a5"]);
   assert.equal(plan.cycles.filter((cycle) => cycle.ready && !cycle.appendix).length, 6);
   assert.equal(Object.values(plan.algorithms).flat().length, 69);
+});
+
+test("recall cards never show the term they ask for", () => {
+  const plan = plans.find((item) => item.id === "ai-infra-inference");
+  const cards = StudyCards.glossaryCards(plan);
+  const glossaryTerms = plan.cycles.filter((c) => c.glossary).flatMap((c) => c.glossary.flatMap((g) => g.terms));
+  assert.equal(cards.length, glossaryTerms.length);
+  const generic = new Set(["token", "query", "key", "value", "attention", "cache", "model", "and", "the", "for", "with", "from", "per", "via"]);
+  for (const card of cards) {
+    assert.ok(card.front && card.back, card.term);
+    const words = (card.back.match(/[A-Za-z][A-Za-z0-9]{2,}/g) || []).filter((w) => !generic.has(w.toLowerCase()));
+    for (const w of words) {
+      assert.doesNotMatch(card.front, new RegExp(`(?<![A-Za-z0-9])${w}`, "i"), `${card.term} shows "${w}"`);
+    }
+    for (const piece of card.back.split(/[（）()：:，,、/]|与| 和 /).map((s) => s.trim())) {
+      if (/[\u4e00-\u9fff]/.test(piece) && !/[A-Za-z]/.test(piece)) {
+        assert.ok(!card.front.includes(piece), `${card.term} shows "${piece}"`);
+      }
+    }
+  }
+});
+
+test("a deck draws distinct cards and prefers reached cycles", () => {
+  const cards = Array.from({ length: 30 }, (_, i) => ({ term: `t${i}`, where: i < 12 ? "p1" : "c9" }));
+  let seed = 1;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const deck = StudyCards.pick(cards, 10, (c) => c.where === "p1", random);
+  assert.equal(new Set(deck.map((c) => c.term)).size, 10);
+  assert.ok(deck.every((c) => c.where === "p1"));
+  const small = StudyCards.pick(cards, 10, (c) => c.term === "t20", random);
+  assert.equal(small[0].term, "t20");
+  assert.equal(small.length, 10);
 });

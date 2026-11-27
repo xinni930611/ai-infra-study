@@ -57,6 +57,11 @@ change your execution policy. `node server.mjs` also starts the website directly
   glossary of about 200 terms across the whole plan, with folded definitions
   for self-checking and a link to the cycle that teaches each term. Appendix
   cycles have no algorithm problems and do not count toward plan progress.
+- Recall flashcards: the 🃏 button in the top bar (or on the A5 page) deals
+  10 glossary cards in two rows. Each front is a term's explanation with the
+  term masked; click a card to flip it to the answer and click again to flip
+  it back. Cards come first from cycles you have completed or are studying,
+  and closing and reopening deals a new set.
 - 69 algorithm practice links.
 - Two progressive coding exercises, including stubs, tests and reference solutions.
 
@@ -119,7 +124,9 @@ Prefer a verified video as the required material and mark the text equivalent
 Mark optional extras with `appendix: true`; they must come after all main cycles.
 An appendix cycle can carry a `glossary` (groups of `{ term, def, where }`)
 instead of materials; `where` is the ID of the cycle that teaches the term, and
-terms without it are shown as outside the plan.
+terms without it are shown as outside the plan. Flashcard fronts are built by
+`assets/cards.js`, which masks the term in its definition; add a `cue` to a
+term when its definition would still give the name away.
 
 ```text
 index.html           Website entry point

@@ -185,6 +185,7 @@
       '<header class="topbar"><div class="topbar-inner">' +
       '<a class="brand" href="#/">← 所有计划</a>' +
       '<span class="topbar-title">' + esc(plan.title) + "</span>" +
+      (hasGlossary(plan) ? '<button type="button" class="topbar-btn" data-action="cards">🃏 术语卡</button>' : "") +
       '<span class="topbar-progress"><span class="muted">' + doneTotal + " / " + total + "</span>" +
       progressBar(doneTotal, total, "progress-sm") + "</span>" +
       "</div></header>" +
@@ -225,8 +226,9 @@
   function glossarySections(plan, cycle) {
     const total = cycle.glossary.reduce((sum, group) => sum + group.terms.length, 0);
     return (
-      '<p class="muted">共 ' + total + " 个术语。先只看术语，用一两句话说出它是什么、为什么需要它，再展开核对。" +
+      '<div class="glossary-intro"><p class="muted">共 ' + total + " 个术语。先只看术语，用一两句话说出它是什么、为什么需要它，再展开核对。" +
       "说不清的，点右边的周期编号回去补；标“计划外”的表示计划里没有专门讲，这里的解释就是全部。</p>" +
+      '<button type="button" class="btn btn-primary" data-action="cards">🃏 抽 10 张卡，练英文名</button></div>' +
       cycle.glossary.map((group) =>
         '<section class="section"><h2>' + esc(group.title) +
         '<span class="section-meta">' + group.terms.length + " 个</span></h2>" +
@@ -401,6 +403,9 @@
   }
 
   function bindCycleEvents(plan, cycle, next) {
+    app.querySelectorAll('[data-action="cards"]').forEach((btn) => {
+      btn.addEventListener("click", () => openDeck(plan, btn));
+    });
     const completeBtn = app.querySelector('[data-action="complete"]');
     if (completeBtn) {
       completeBtn.addEventListener("click", () => {
@@ -418,6 +423,97 @@
     }
   }
 
+  // ---------------------------------------------------------------- recall cards
+
+  const DECK_SIZE = 10;
+  let closeDeck = null;
+
+  function hasGlossary(plan) {
+    return Boolean(window.StudyCards) && plan.cycles.some((c) => c.glossary);
+  }
+
+  // Cards from cycles already reached (done or current), the appendix and terms outside the plan come first.
+  function reachedCards(plan) {
+    const done = completedMap(plan.id);
+    const cur = currentCycle(plan);
+    const appendix = new Set(plan.cycles.filter((c) => c.appendix).map((c) => c.id));
+    return (card) => !card.where || appendix.has(card.where) || Boolean(done[card.where]) || (cur && cur.id === card.where);
+  }
+
+  function openDeck(plan, opener) {
+    if (closeDeck) closeDeck();
+    const cards = window.StudyCards.pick(window.StudyCards.glossaryCards(plan), DECK_SIZE, reachedCards(plan));
+    const overlay = document.createElement("div");
+    overlay.className = "deck-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", "术语卡");
+    overlay.innerHTML =
+      '<button type="button" class="deck-close" aria-label="关闭术语卡">×</button>' +
+      '<p class="deck-hint">看正面的解释，说出英文术语，再点卡片翻面核对。关掉重开会换一组。</p>' +
+      '<div class="deck-grid">' +
+      cards.map((c, i) => {
+        const target = c.where ? plan.cycles.find((x) => x.id === c.where) : null;
+        const where = target ? code(target) + " · " + target.title : "计划外";
+        return (
+          '<button type="button" class="flashcard" aria-pressed="false" style="--i:' + i + '">' +
+          '<span class="flashcard-inner">' +
+          '<span class="face face-front"><span class="face-tag">' + esc(c.group) + "</span>" +
+          '<span class="face-text">' + esc(c.front) + "</span></span>" +
+          '<span class="face face-back"><span class="face-term">' + esc(c.back) + "</span>" +
+          '<span class="face-where">' + esc(where) + "</span></span>" +
+          "</span></button>"
+        );
+      }).join("") +
+      "</div>";
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.body.appendChild(overlay);
+
+    const onKey = (e) => {
+      if (e.key === "Escape") closeDeck();
+    };
+    closeDeck = () => {
+      document.removeEventListener("keydown", onKey);
+      overlay.remove();
+      document.body.style.overflow = prevOverflow;
+      closeDeck = null;
+      if (opener && opener.isConnected) opener.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    overlay.querySelector(".deck-close").addEventListener("click", () => closeDeck());
+
+    const els = Array.from(overlay.querySelectorAll(".flashcard"));
+    els.forEach((el) => {
+      el.addEventListener("click", () => {
+        const flipped = el.classList.toggle("flipped");
+        el.setAttribute("aria-pressed", String(flipped));
+      });
+    });
+
+    // Deal: every card starts stacked in the middle, then spreads to its place in the grid.
+    const grid = overlay.querySelector(".deck-grid").getBoundingClientRect();
+    const cx = grid.left + grid.width / 2;
+    const cy = grid.top + grid.height / 2;
+    els.forEach((el, i) => {
+      const r = el.getBoundingClientRect();
+      const dx = cx - (r.left + r.width / 2);
+      const dy = cy - (r.top + r.height / 2);
+      el.style.transform = "translate(" + dx + "px, " + dy + "px) rotate(" + (i % 2 ? 6 : -6) * Math.random() + "deg) scale(0.85)";
+      el.style.opacity = "0";
+    });
+    overlay.getBoundingClientRect();
+    requestAnimationFrame(() => {
+      overlay.classList.add("dealt");
+      els.forEach((el) => {
+        el.style.transform = "";
+        el.style.opacity = "";
+      });
+    });
+    overlay.querySelector(".deck-close").focus();
+  }
+
   // ---------------------------------------------------------------- router
 
   function parseRoute() {
@@ -429,6 +525,7 @@
   }
 
   function render() {
+    if (closeDeck) closeDeck();
     const route = parseRoute();
     if (route.name === "home") return renderHome();
     if (route.name === "notfound") return renderNotFound();

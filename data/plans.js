@@ -2,7 +2,8 @@
 // carries full materials, practice and self-test; otherwise it shows its outline.
 // Cycles with `appendix: true` come last, are optional, have no algorithm problems
 // and do not count toward plan progress. A cycle with `glossary` shows grouped terms
-// instead of materials; each term's optional `where` is the cycle that teaches it.
+// instead of materials; each term's optional `where` is the cycle that teaches it,
+// and an optional `cue` replaces the masked definition on its recall card.
 window.STUDY_PLANS = [
   {
     id: "ai-infra-inference",
@@ -2323,7 +2324,7 @@ window.STUDY_PLANS = [
               { term: "tanh", where: "p1", def: "把任意数压到 −1 到 1 之间，以 0 为中心。micrograd 的神经元和 RNN、LSTM 里都用它。" },
               { term: "ReLU（rectified linear unit）", where: "p1", def: "max(0, x)：负数变 0，正数原样输出。计算简单，正半轴导数恒为 1，是最常用的激活函数之一。" },
               { term: "GELU（Gaussian error linear unit）", def: "ReLU 的平滑版本：0 附近是一条光滑的曲线，不是折角。GPT-2、GPT-3 的 MLP 用它。" },
-              { term: "MLP（multilayer perceptron，多层感知机）", where: "p1", def: "多层“线性层 + 激活函数”叠起来的网络，每个输出都连着上一层的所有输入，所以也叫全连接网络（fully connected network）。Transformer 每一层里的 FFN 也是一个 MLP。" },
+              { term: "MLP（multilayer perceptron，多层感知机）", where: "p1", cue: "多层“线性层 + 激活函数”叠起来的网络，每个输出都连着上一层的所有输入。Transformer 每一层里的 FFN 也是这种网络。", def: "多层“线性层 + 激活函数”叠起来的网络，每个输出都连着上一层的所有输入，所以也叫全连接网络（fully connected network）。Transformer 每一层里的 FFN 也是一个 MLP。" },
               { term: "前向传播（forward pass）", where: "p1", def: "从输入开始一层层算到输出，训练时最后再算出 loss。推理只做前向。" },
               { term: "损失函数（loss）", where: "p1", def: "衡量预测和正确答案差多远的一个数。训练的目标就是让它变小。" },
               { term: "反向传播（backpropagation）", where: "p1", def: "从 loss 出发，沿计算图倒着用链式法则，一次算出 loss 对每个参数的梯度。" },
@@ -2381,7 +2382,7 @@ window.STUDY_PLANS = [
               { term: "预训练词向量（GloVe、word2vec）", where: "p2", def: "在大量文本上单独训练出来的固定词向量，以前常拿来初始化 embedding 层。现在的 LLM 都是和整个模型一起从头训练 embedding。" },
               { term: "归约（reduction）：dim 与 keepdim", where: "p2", def: "sum、mean、max 这类把某一维“压掉”的操作叫归约。`dim` 指定压哪一维，`keepdim=True` 保留这一维、大小变成 1，方便接着做广播。" },
               { term: "view 与 reshape（stride、contiguous）", where: "a3", def: "都用来改张量形状。张量在内存里是一维排开的，stride 记录每一维走一步要跳过几个元素。`view` 只改这层解读、不复制数据，要求内存布局连续（contiguous）；`reshape` 必要时会复制一份。" },
-              { term: "padding（填充）", where: "p3", def: "一批序列长短不一时，把短的补上特殊的 pad token，凑成一样长才能组成矩形张量一起算，注意力里要用 mask 忽略这些位置。vLLM 这类推理引擎把一批请求的 token 拼成一个长序列来算，避免了 padding 的浪费。" },
+              { term: "padding（填充）", where: "p3", cue: "一批序列长短不一时，把短的补上一个特殊的占位 token，凑成一样长才能组成矩形张量一起算，注意力里要用 mask 忽略这些位置。vLLM 这类推理引擎把一批请求的 token 拼成一个长序列来算，避免了这种浪费。", def: "一批序列长短不一时，把短的补上特殊的 pad token，凑成一样长才能组成矩形张量一起算，注意力里要用 mask 忽略这些位置。vLLM 这类推理引擎把一批请求的 token 拼成一个长序列来算，避免了 padding 的浪费。" },
             ],
           },
           {
@@ -2433,7 +2434,7 @@ window.STUDY_PLANS = [
           {
             title: "分词与生成",
             terms: [
-              { term: "tokenizer（分词器）", where: "c1", def: "把文本切成 token 并转成 ID 的工具；反过来把 ID 还原成文本叫 detokenize。每个模型有自己的 tokenizer，不能混用。" },
+              { term: "tokenizer（分词器）", where: "c1", cue: "把文本切成 token 并转成 ID 的工具，反过来把 ID 还原成文本也靠它。每个模型都有自己的一套，不能混用。", def: "把文本切成 token 并转成 ID 的工具；反过来把 ID 还原成文本叫 detokenize。每个模型有自己的 tokenizer，不能混用。" },
               { term: "BPE（byte pair encoding，字节对编码）", where: "c1", def: "从单个字节开始，反复把训练语料里最常一起出现的相邻两个 token 合并（merge）成一个新 token，直到词表达到目标大小。GPT 系列都用它。" },
               { term: "特殊 token（special token）", where: "c1", def: "不对应普通文字、有特殊用途的 token，比如表示文本结束的 `<|endoftext|>`，或者对话里标记谁在说话的 token。" },
               { term: "EOS 与 BOS（end / beginning of sequence）", where: "c1", def: "EOS 表示“生成结束”，模型生成出它，推理就停止；BOS（有时写作 SOS）放在序列开头，表示“从这里开始”。makemore 用同一个 `.` 兼做两者。" },
