@@ -2290,6 +2290,18 @@ window.STUDY_PLANS = [
           "把整个计划会遇到的术语集中列在一起，随时自查：看到一个词说不出它是什么，就点它旁边的周期编号回去补。和其他附录一样不计入总进度，学到后面可以反复回来对照。",
         glossary: [
           {
+            title: "基础算术",
+            terms: [
+              { term: "除法（division）", def: "求一个数里包含几个另一个数，或者把它平均分成几份。12 ÷ 3 = 4 读作 twelve divided by three equals four。" },
+              { term: "被除数（dividend）", def: "除法里被分的那个数：12 ÷ 3 = 4 里的 12。dividend 在金融里还有“股息”的意思。" },
+              { term: "除数（divisor）", def: "除法里拿来分的那个数：12 ÷ 3 = 4 里的 3。除数不能是 0，除以 0 叫 division by zero。" },
+              { term: "商（quotient）", def: "除法的结果：12 ÷ 3 = 4 里的 4。整数除法只取整数部分，Python 里 `//` 算的就是商。" },
+              { term: "余数（remainder）", def: "整数除法除不尽剩下的部分：13 ÷ 3 = 4 余 1 里的 1。Python 里 `%` 算的就是余数，这个运算叫取模（modulo）。" },
+              { term: "分子（numerator）", where: "p3", def: "分数线上面的数：3/4 里的 3。softmax 的分子是当前这个 logit 的 exp。" },
+              { term: "分母（denominator）", where: "p3", def: "分数线下面的数：3/4 里的 4，不能是 0。softmax 的分母是所有 exp(logit) 的和，作用是让结果加起来等于 1。" },
+            ],
+          },
+          {
             title: "数学基础",
             terms: [
               { term: "导数（derivative）", where: "p1", def: "输入变化一点点时，输出变化多少的比例。f(x) = x² 在 x = 3 处的导数是 6：x 增加 0.001，f 大约增加 0.006。" },
@@ -2328,7 +2340,6 @@ window.STUDY_PLANS = [
               { term: "对数（logarithm，log）", where: "p2", def: "指数运算的逆运算，机器学习里一般指以 e 为底的自然对数 ln。取对数能把概率连乘变成连加，所以有对数概率和负对数似然。" },
               { term: "指数函数（exponential function，exp）", where: "a2", def: "e 的 x 次方，永远大于 0，增长很快。softmax 先对 logits 取 exp，再除以总和变成概率。" },
               { term: "均值（mean）", where: "a2", def: "一组数的总和除以个数，也叫平均值（average）。LayerNorm 和 BatchNorm 都要先减去均值。" },
-              { term: "分子与分母（numerator / denominator）", where: "p3", def: "分数线上面是分子，下面是分母。softmax 的分母是所有 exp(logit) 的和，作用是让结果加起来等于 1。" },
               { term: "逐元素（element-wise）", where: "p2", def: "两个形状相同的张量，对应位置的元素分别运算。PyTorch 里 `*` 是逐元素相乘，`@` 才是矩阵乘法。" },
               { term: "加权和与加权平均（weighted sum / weighted average）", where: "p1", def: "每一项先乘一个权重再相加是加权和；权重都不小于 0 且加起来等于 1 时就是加权平均。神经元算的是输入的加权和，注意力的输出是 value 的加权平均。" },
               { term: "余弦相似度（cosine similarity）", where: "p3", def: "两个向量夹角的余弦，等于点积除以两个向量长度的乘积，范围 −1 到 1，衡量两个方向有多接近。" },
