@@ -62,7 +62,9 @@ change your execution policy. `node server.mjs` also starts the website directly
   cards in two rows. Each front shows a term's Chinese name (or an
   abbreviation such as LSTM); click a card to flip it to the English name, the
   Chinese explanation and a 🔊 button that reads the name aloud with the
-  browser's speech synthesis, and click again to flip it back. Cards come
+  browser's speech synthesis, and click again to flip it back. A card's
+  "✓ 会了" button marks a term as already known so it is never dealt again;
+  the A5 page lists known terms with a chip that restores them. Cards come
   first from cycles you have completed or are studying, and closing and
   reopening deals a new set.
 - 69 algorithm practice links.
@@ -73,10 +75,10 @@ publishers, not mirrored. Internet access is needed to visit those resources.
 
 ### Progress and multiple computers
 
-Completion status stays in browser `localStorage`, under
-`study-site.progress.v1`. It is **not committed to Git, sent to the server or
-automatically synchronized across computers**. A new computer starts with fresh
-progress even though it has the same learning plan.
+Completion status and the terms marked as known on flashcards stay in browser
+`localStorage`, under `study-site.progress.v1`. They are **not committed to
+Git, sent to the server or automatically synchronized across computers**. A new
+computer starts with fresh progress even though it has the same learning plan.
 
 Use the same browser and URL to retain local progress. `localhost`, `127.0.0.1`,
 different ports, and opening `index.html` directly all use different browser

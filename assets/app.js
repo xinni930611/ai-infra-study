@@ -37,6 +37,22 @@
     saveAll(all);
   }
 
+  // Glossary terms marked as already known never come up on flashcards again.
+  function knownMap(planId) {
+    const entry = loadAll()[planId];
+    return (entry && entry.known) || {};
+  }
+
+  function setKnown(planId, term, known) {
+    const all = loadAll();
+    const entry = all[planId] || { completed: {} };
+    entry.known = entry.known || {};
+    if (known) entry.known[term] = new Date().toISOString();
+    else delete entry.known[term];
+    all[planId] = entry;
+    saveAll(all);
+  }
+
   // Appendix cycles are optional extras: they never count toward progress.
   function mainCycles(plan) {
     return plan.cycles.filter((c) => !c.appendix);
@@ -225,25 +241,32 @@
   // Definitions stay folded so the glossary works as a self-check.
   function glossarySections(plan, cycle) {
     const total = cycle.glossary.reduce((sum, group) => sum + group.terms.length, 0);
+    const known = knownMap(plan.id);
+    const knownCount = cycle.glossary.reduce((sum, group) => sum + group.terms.filter((t) => known[t.term]).length, 0);
     return (
       '<div class="glossary-intro"><p class="muted">共 ' + total + " 个术语。先只看术语，用一两句话说出它是什么、为什么需要它，再展开核对。" +
-      "说不清的，点右边的周期编号回去补；标“计划外”的表示计划里没有专门讲，这里的解释就是全部。</p>" +
+      "说不清的，点右边的周期编号回去补；标“计划外”的表示计划里没有专门讲，这里的解释就是全部。" +
+      (knownCount ? "已标记会了 " + knownCount + " 个，它们不再出现在术语卡里；点术语旁边的“✓ 会了”可以恢复。" : "") + "</p>" +
       '<button type="button" class="btn btn-primary" data-action="cards">🃏 抽 10 张卡，练英文名</button></div>' +
       cycle.glossary.map((group) =>
         '<section class="section"><h2>' + esc(group.title) +
         '<span class="section-meta">' + group.terms.length + " 个</span></h2>" +
-        '<ul class="terms">' + group.terms.map((t) => glossaryItem(plan, t)).join("") + "</ul></section>"
+        '<ul class="terms">' + group.terms.map((t) => glossaryItem(plan, t, Boolean(known[t.term]))).join("") + "</ul></section>"
       ).join("")
     );
   }
 
-  function glossaryItem(plan, t) {
+  function glossaryItem(plan, t, known) {
     const target = t.where ? plan.cycles.find((c) => c.id === t.where) : null;
     const where = target
       ? '<a class="chip" href="' + cycleHref(plan, target) + '" title="' + esc(target.title) + '">' + code(target) + "</a>"
       : '<span class="chip">计划外</span>';
+    const knownChip = known
+      ? '<button type="button" class="chip chip-known" data-action="unknow" data-term="' + esc(t.term) +
+        '" title="已标记会了，不出现在术语卡里；点一下恢复">✓ 会了</button>'
+      : "";
     return (
-      '<li class="term"><div class="term-head"><span class="term-name">' + fmt(t.term) + "</span>" + where + "</div>" +
+      '<li class="term"><div class="term-head"><span class="term-name">' + fmt(t.term) + "</span>" + knownChip + where + "</div>" +
       '<details class="reveal"><summary>查看解释</summary><div class="a">' + fmt(t.def) + "</div></details></li>"
     );
   }
@@ -406,6 +429,12 @@
     app.querySelectorAll('[data-action="cards"]').forEach((btn) => {
       btn.addEventListener("click", () => openDeck(plan, btn));
     });
+    app.querySelectorAll('[data-action="unknow"]').forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setKnown(plan.id, btn.dataset.term, false);
+        render();
+      });
+    });
     const completeBtn = app.querySelector('[data-action="complete"]');
     if (completeBtn) {
       completeBtn.addEventListener("click", () => {
@@ -454,9 +483,12 @@
   }
 
   function openDeck(plan, opener) {
-    if (closeDeck) closeDeck();
-    const cards = window.StudyCards.pick(window.StudyCards.glossaryCards(plan), DECK_SIZE, reachedCards(plan));
+    if (closeDeck) closeDeck(false);
+    const known = knownMap(plan.id);
+    const pool = window.StudyCards.glossaryCards(plan).filter((c) => !known[c.term]);
+    const cards = window.StudyCards.pick(pool, DECK_SIZE, reachedCards(plan));
     const canSpeak = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
+    let changed = false;
     const overlay = document.createElement("div");
     overlay.className = "deck-overlay";
     overlay.setAttribute("role", "dialog");
@@ -465,13 +497,14 @@
     overlay.innerHTML =
       '<button type="button" class="deck-close" aria-label="关闭术语卡">×</button>' +
       '<p class="deck-hint">看正面的中文术语（或缩写），说出英文，再点卡片翻面核对' +
-      (canSpeak ? "，点 🔊 听发音" : "") + "。关掉重开会换一组。</p>" +
+      (canSpeak ? "，点 🔊 听发音" : "") + "。已经会的点右上角“✓ 会了”，以后不再出现。关掉重开会换一组。</p>" +
+      (cards.length ? "" : '<p class="deck-empty">所有卡片都标记成会了。到 A5 术语表，点术语旁边的“✓ 会了”可以恢复。</p>') +
       '<div class="deck-grid">' +
       cards.map((c, i) => {
         const target = c.where ? plan.cycles.find((x) => x.id === c.where) : null;
         const where = target ? code(target) + " · " + target.title : "计划外";
         return (
-          '<div class="flashcard" role="button" tabindex="0" aria-pressed="false" style="--i:' + i + '">' +
+          '<div class="flashcard" role="button" tabindex="0" aria-pressed="false" data-term="' + esc(c.term) + '" style="--i:' + i + '">' +
           '<span class="flashcard-inner">' +
           '<span class="face face-front"><span class="face-tag">' + esc(c.group) + "</span>" +
           '<span class="face-prompt">' + esc(c.front) + "</span>" +
@@ -483,7 +516,10 @@
           "</span>" +
           '<span class="face-def">' + esc(c.def) + "</span>" +
           '<span class="face-where">' + esc(where) + "</span></span>" +
-          "</span></div>"
+          "</span>" +
+          '<span class="card-known-note">以后不再出现</span>' +
+          '<button type="button" class="card-known" aria-pressed="false" title="已经会了，以后不再出现">✓ 会了</button>' +
+          "</div>"
         );
       }).join("") +
       "</div>";
@@ -495,13 +531,15 @@
     const onKey = (e) => {
       if (e.key === "Escape") closeDeck();
     };
-    closeDeck = () => {
+    // Re-render the page underneath when marks changed, so the glossary shows them.
+    closeDeck = (rerender = true) => {
       document.removeEventListener("keydown", onKey);
       if (canSpeak) window.speechSynthesis.cancel();
       overlay.remove();
       document.body.style.overflow = prevOverflow;
       closeDeck = null;
-      if (opener && opener.isConnected) opener.focus();
+      if (rerender && changed) render();
+      else if (opener && opener.isConnected) opener.focus();
     };
     document.addEventListener("keydown", onKey);
     overlay.querySelector(".deck-close").addEventListener("click", () => closeDeck());
@@ -523,6 +561,19 @@
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         speak(btn.dataset.say);
+      });
+    });
+    overlay.querySelectorAll(".card-known").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const card = btn.closest(".flashcard");
+        const nowKnown = !card.classList.contains("is-known");
+        setKnown(plan.id, card.dataset.term, nowKnown);
+        changed = true;
+        card.classList.toggle("is-known", nowKnown);
+        btn.setAttribute("aria-pressed", String(nowKnown));
+        btn.textContent = nowKnown ? "↩ 撤销" : "✓ 会了";
+        btn.title = nowKnown ? "撤销，让这张卡继续出现" : "已经会了，以后不再出现";
       });
     });
 
@@ -559,7 +610,7 @@
   }
 
   function render() {
-    if (closeDeck) closeDeck();
+    if (closeDeck) closeDeck(false);
     const route = parseRoute();
     if (route.name === "home") return renderHome();
     if (route.name === "notfound") return renderNotFound();

@@ -486,6 +486,47 @@ code {
 .face-where { font-size: 12.5px; color: var(--muted); }
 .face-back .face-where { margin-top: auto; }
 
+/* "Known" sits outside the flipping faces, so it stays put on either side. */
+.face-tag { padding-right: 64px; }
+.face-back { padding-top: 40px; }
+.card-known {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.card-known:hover { color: var(--text); border-color: var(--accent); }
+.card-known:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.flashcard.is-known .face { filter: grayscale(1) brightness(0.5); }
+.flashcard.is-known .card-known { color: var(--accent); border-color: var(--accent); }
+.card-known-note {
+  display: none;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  transform: translate(-50%, -50%);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(10, 12, 16, 0.85);
+  color: #fff;
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.flashcard.is-known .card-known-note { display: block; }
+.deck-empty { margin: 0 0 16px; color: #fff; font-size: 15px; text-align: center; }
+.chip-known { margin-left: auto; cursor: pointer; font-family: inherit; color: var(--accent); border-color: var(--accent); background: none; }
+
 @media (max-width: 1240px) {
   .deck-grid { width: 100%; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
