@@ -484,45 +484,22 @@
 
   function openDeck(plan, opener) {
     if (closeDeck) closeDeck(false);
-    const known = knownMap(plan.id);
-    const pool = window.StudyCards.glossaryCards(plan).filter((c) => !known[c.term]);
-    const cards = window.StudyCards.pick(pool, DECK_SIZE, reachedCards(plan));
     const canSpeak = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
+    const allCards = window.StudyCards.glossaryCards(plan);
     let changed = false;
+    let lastBatch = new Set();
     const overlay = document.createElement("div");
     overlay.className = "deck-overlay";
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
     overlay.setAttribute("aria-label", "术语卡");
     overlay.innerHTML =
+      '<button type="button" class="deck-shuffle">🔄 换一批</button>' +
       '<button type="button" class="deck-close" aria-label="关闭术语卡">×</button>' +
       '<p class="deck-hint">看正面的中文术语（或缩写），说出英文，再点卡片翻面核对' +
-      (canSpeak ? "，点 🔊 听发音" : "") + "。已经会的点右上角“✓ 会了”，以后不再出现。关掉重开会换一组。</p>" +
-      (cards.length ? "" : '<p class="deck-empty">所有卡片都标记成会了。到 A5 术语表，点术语旁边的“✓ 会了”可以恢复。</p>') +
-      '<div class="deck-grid">' +
-      cards.map((c, i) => {
-        const target = c.where ? plan.cycles.find((x) => x.id === c.where) : null;
-        const where = target ? code(target) + " · " + target.title : "计划外";
-        return (
-          '<div class="flashcard" role="button" tabindex="0" aria-pressed="false" data-term="' + esc(c.term) + '" style="--i:' + i + '">' +
-          '<span class="flashcard-inner">' +
-          '<span class="face face-front"><span class="face-tag">' + esc(c.group) + "</span>" +
-          '<span class="face-prompt">' + esc(c.front) + "</span>" +
-          '<span class="face-ask">' + (c.kind === "abbr" ? "英文全称是？" : "英文怎么说？") + "</span></span>" +
-          '<span class="face face-back">' +
-          '<span class="face-term">' + esc(c.back) + "</span>" +
-          '<span class="face-sub">' + esc(c.front) +
-          (canSpeak ? '<button type="button" class="face-say" data-say="' + esc(c.say) + '" aria-label="朗读 ' + esc(c.say) + '">🔊</button>' : "") +
-          "</span>" +
-          '<span class="face-def">' + esc(c.def) + "</span>" +
-          '<span class="face-where">' + esc(where) + "</span></span>" +
-          "</span>" +
-          '<span class="card-known-note">以后不再出现</span>' +
-          '<button type="button" class="card-known" aria-pressed="false" title="已经会了，以后不再出现">✓ 会了</button>' +
-          "</div>"
-        );
-      }).join("") +
-      "</div>";
+      (canSpeak ? "，点 🔊 听发音" : "") + "。已经会的点右上角“✓ 会了”，以后不再出现。点右上角“换一批”换 10 张新卡。</p>" +
+      '<p class="deck-empty" hidden>所有卡片都标记成会了。到 A5 术语表，点术语旁边的“✓ 会了”可以恢复。</p>' +
+      '<div class="deck-grid"></div>';
 
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -543,59 +520,102 @@
     };
     document.addEventListener("keydown", onKey);
     overlay.querySelector(".deck-close").addEventListener("click", () => closeDeck());
+    overlay.querySelector(".deck-shuffle").addEventListener("click", () => deal());
 
-    const els = Array.from(overlay.querySelectorAll(".flashcard"));
+    const cardHtml = (c, i) => {
+      const target = c.where ? plan.cycles.find((x) => x.id === c.where) : null;
+      const where = target ? code(target) + " · " + target.title : "计划外";
+      return (
+        '<div class="flashcard" role="button" tabindex="0" aria-pressed="false" data-term="' + esc(c.term) + '" style="--i:' + i + '">' +
+        '<span class="flashcard-inner">' +
+        '<span class="face face-front"><span class="face-tag">' + esc(c.group) + "</span>" +
+        '<span class="face-prompt">' + esc(c.front) + "</span>" +
+        '<span class="face-ask">' + (c.kind === "abbr" ? "英文全称是？" : "英文怎么说？") + "</span></span>" +
+        '<span class="face face-back">' +
+        '<span class="face-term">' + esc(c.back) + "</span>" +
+        '<span class="face-sub">' + esc(c.front) +
+        (canSpeak ? '<button type="button" class="face-say" data-say="' + esc(c.say) + '" aria-label="朗读 ' + esc(c.say) + '">🔊</button>' : "") +
+        "</span>" +
+        '<span class="face-def">' + esc(c.def) + "</span>" +
+        '<span class="face-where">' + esc(where) + "</span></span>" +
+        "</span>" +
+        '<span class="card-known-note">以后不再出现</span>' +
+        '<button type="button" class="card-known" aria-pressed="false" title="已经会了，以后不再出现">✓ 会了</button>' +
+        "</div>"
+      );
+    };
+
     const flip = (el) => {
       const flipped = el.classList.toggle("flipped");
       el.setAttribute("aria-pressed", String(flipped));
     };
-    els.forEach((el) => {
-      el.addEventListener("click", () => flip(el));
-      el.addEventListener("keydown", (e) => {
-        if (e.target !== el || (e.key !== "Enter" && e.key !== " ")) return;
-        e.preventDefault();
-        flip(el);
-      });
-    });
-    overlay.querySelectorAll(".face-say").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        speak(btn.dataset.say);
-      });
-    });
-    overlay.querySelectorAll(".card-known").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const card = btn.closest(".flashcard");
-        const nowKnown = !card.classList.contains("is-known");
-        setKnown(plan.id, card.dataset.term, nowKnown);
-        changed = true;
-        card.classList.toggle("is-known", nowKnown);
-        btn.setAttribute("aria-pressed", String(nowKnown));
-        btn.textContent = nowKnown ? "↩ 撤销" : "✓ 会了";
-        btn.title = nowKnown ? "撤销，让这张卡继续出现" : "已经会了，以后不再出现";
-      });
-    });
 
-    // Deal: every card starts stacked in the middle, then spreads to its place in the grid.
-    const grid = overlay.querySelector(".deck-grid").getBoundingClientRect();
-    const cx = grid.left + grid.width / 2;
-    const cy = grid.top + grid.height / 2;
-    els.forEach((el, i) => {
-      const r = el.getBoundingClientRect();
-      const dx = cx - (r.left + r.width / 2);
-      const dy = cy - (r.top + r.height / 2);
-      el.style.transform = "translate(" + dx + "px, " + dy + "px) rotate(" + (i % 2 ? 6 : -6) * Math.random() + "deg) scale(0.85)";
-      el.style.opacity = "0";
-    });
-    overlay.getBoundingClientRect();
-    requestAnimationFrame(() => {
-      overlay.classList.add("dealt");
+    // Deals DECK_SIZE cards that are not marked known, avoiding the previous batch when enough remain.
+    function deal() {
+      const known = knownMap(plan.id);
+      const pool = allCards.filter((c) => !known[c.term]);
+      const fresh = pool.filter((c) => !lastBatch.has(c.term));
+      const cards = window.StudyCards.pick(fresh.length >= DECK_SIZE ? fresh : pool, DECK_SIZE, reachedCards(plan));
+      lastBatch = new Set(cards.map((c) => c.term));
+      if (canSpeak) window.speechSynthesis.cancel();
+
+      const gridEl = overlay.querySelector(".deck-grid");
+      overlay.querySelector(".deck-empty").hidden = cards.length > 0;
+      overlay.querySelector(".deck-shuffle").hidden = pool.length <= cards.length;
+      overlay.classList.remove("dealt");
+      gridEl.innerHTML = cards.map(cardHtml).join("");
+
+      const els = Array.from(gridEl.querySelectorAll(".flashcard"));
       els.forEach((el) => {
-        el.style.transform = "";
-        el.style.opacity = "";
+        el.addEventListener("click", () => flip(el));
+        el.addEventListener("keydown", (e) => {
+          if (e.target !== el || (e.key !== "Enter" && e.key !== " ")) return;
+          e.preventDefault();
+          flip(el);
+        });
       });
-    });
+      gridEl.querySelectorAll(".face-say").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          speak(btn.dataset.say);
+        });
+      });
+      gridEl.querySelectorAll(".card-known").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const card = btn.closest(".flashcard");
+          const nowKnown = !card.classList.contains("is-known");
+          setKnown(plan.id, card.dataset.term, nowKnown);
+          changed = true;
+          card.classList.toggle("is-known", nowKnown);
+          btn.setAttribute("aria-pressed", String(nowKnown));
+          btn.textContent = nowKnown ? "↩ 撤销" : "✓ 会了";
+          btn.title = nowKnown ? "撤销，让这张卡继续出现" : "已经会了，以后不再出现";
+        });
+      });
+
+      // Every card starts stacked in the middle, then spreads to its place in the grid.
+      const grid = gridEl.getBoundingClientRect();
+      const cx = grid.left + grid.width / 2;
+      const cy = grid.top + grid.height / 2;
+      els.forEach((el, i) => {
+        const r = el.getBoundingClientRect();
+        const dx = cx - (r.left + r.width / 2);
+        const dy = cy - (r.top + r.height / 2);
+        el.style.transform = "translate(" + dx + "px, " + dy + "px) rotate(" + (i % 2 ? 6 : -6) * Math.random() + "deg) scale(0.85)";
+        el.style.opacity = "0";
+      });
+      overlay.getBoundingClientRect();
+      requestAnimationFrame(() => {
+        overlay.classList.add("dealt");
+        els.forEach((el) => {
+          el.style.transform = "";
+          el.style.opacity = "";
+        });
+      });
+    }
+
+    deal();
     overlay.querySelector(".deck-close").focus();
   }
 

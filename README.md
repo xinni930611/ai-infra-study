@@ -66,8 +66,8 @@ change your execution policy. `node server.mjs` also starts the website directly
   browser's speech synthesis, and click again to flip it back. A card's
   "✓ 会了" button marks a term as already known so it is never dealt again;
   the A5 page lists known terms with a chip that restores them. Cards come
-  first from cycles you have completed or are studying, and closing and
-  reopening deals a new set.
+  first from cycles you have completed or are studying, and the "🔄 换一批"
+  button next to the close button deals 10 different cards.
 - 69 algorithm practice links.
 - Two progressive coding exercises, including stubs, tests and reference solutions.
 

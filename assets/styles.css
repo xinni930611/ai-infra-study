@@ -396,6 +396,25 @@ code {
 }
 
 .deck-close:hover { background: rgba(255, 255, 255, 0.2); }
+
+.deck-shuffle {
+  position: fixed;
+  top: 14px;
+  right: 70px;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.deck-shuffle:hover { background: rgba(255, 255, 255, 0.2); }
+.deck-shuffle:focus-visible, .deck-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.deck-shuffle[hidden] { display: none; }
 .deck-hint { margin: 0 0 18px; color: rgba(255, 255, 255, 0.78); font-size: 14px; text-align: center; }
 
 .deck-grid {
