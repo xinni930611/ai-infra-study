@@ -1,58 +1,82 @@
-// Recall cards built from a plan's glossary. The front is the term's Chinese
-// explanation with the term itself masked; the back is the term. Loaded by the
-// site before app.js, and by the notes repository's Anki exporter through vm.
+// Vocabulary cards built from a plan's glossary, for recalling the English name of
+// a concept already known in Chinese. A term such as "残差连接（residual connection）"
+// gives the card 残差连接 → residual connection; an English-only abbreviation such as
+// "LSTM（long short-term memory）" gives LSTM → long short-term memory. Terms with no
+// Chinese name and no expansion (token, softmax, vLLM, ...) give no card. A term may
+// override the parsed names with `zh`, `en` or `abbr`. Loaded by the site before
+// app.js, and by the notes repository's Anki exporter through vm.
 (function (root) {
   "use strict";
 
-  const STOP = new Set(["and", "the", "for", "with", "from", "per", "via", "of", "to", "in", "on", "by", "its", "vs"]);
-  // Generic words inside a multi-word name that are fine to leave visible in the explanation.
-  const KEEP = new Set(["token", "query", "key", "value", "attention", "cache", "model"]);
+  const CJK = /[\u3400-\u9fff]/;
 
   function plain(s) {
     return String(s).replace(/`([^`]*)`/g, "$1");
   }
 
-  function escapeRe(s) {
-    return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // "与" and "、" join several names; they alone do not make a name Chinese.
+  function isChinese(s) {
+    return CJK.test(s.replace(/与|、/g, ""));
   }
 
-  // Every piece of the term name, plus its significant English words, longest first.
-  function variants(term) {
-    const out = new Set();
-    for (const raw of term.split(/[（）()：:，,、/]|与| 和 /)) {
-      const piece = raw.trim();
-      if (!piece || (piece.length < 2 && /^[\x00-\x7f]+$/.test(piece))) continue;
-      out.add(piece);
-      for (const w of piece.match(/[A-Za-z][A-Za-z0-9]{2,}/g) || []) {
-        if (!STOP.has(w.toLowerCase()) && !KEEP.has(w.toLowerCase())) out.add(w);
-      }
+  function englishList(s) {
+    return s.replace(/\s*(?:与|、)\s*/g, " / ").trim();
+  }
+
+  // Splits "中文（english，缩写）：suffix" into its Chinese and English names.
+  function parse(term) {
+    const m = plain(term).match(/^([^（]*)（([^）]*)）/);
+    const outside = (m ? m[1] : plain(term).split("：")[0]).trim();
+    const inner = m ? m[2].split("，").map((s) => s.trim()).filter(Boolean) : [];
+    const zh = [];
+    const en = [];
+    for (const part of [outside, ...inner]) {
+      if (!part) continue;
+      if (isChinese(part)) zh.push(part);
+      else en.push(englishList(part));
     }
-    return Array.from(out).sort((a, b) => b.length - a.length);
+    return { outside: englishList(outside), inside: inner.filter((p) => !isChinese(p)).map(englishList), zh, en };
   }
 
-  function mask(text, term) {
-    let s = plain(text);
-    for (const v of variants(term)) {
-      const re = /^[A-Za-z0-9_\-. ]+$/.test(v)
-        ? new RegExp("(?<![A-Za-z0-9])" + escapeRe(v) + "s?(?![A-Za-z0-9])", "gi")
-        : new RegExp(escapeRe(v), "g");
-      s = s.replace(re, "____");
+  // The longest English name is the answer; shorter ones (abbreviations) follow in parentheses.
+  function joinEnglish(names) {
+    const sorted = names.slice().sort((a, b) => b.length - a.length);
+    return sorted.length > 1 ? sorted[0] + " (" + sorted.slice(1).join(", ") + ")" : sorted[0] || "";
+  }
+
+  function spoken(english) {
+    return english.replace(/\s*\([^)]*\)/g, "").replace(/\s*\/\s*/g, ", ").trim();
+  }
+
+  // { kind, front, back, zh } for a glossary term, or null when it makes no vocabulary card.
+  function vocab(t) {
+    const p = parse(t.term);
+    const zh = t.zh || p.zh.join("、");
+    if (zh) {
+      const back = t.en || joinEnglish(p.en);
+      return back ? { kind: "name", front: zh, back, zh } : null;
     }
-    return s.replace(/(____\s*){2,}/g, "____ ");
+    const abbr = t.abbr || (/[A-Z0-9]/.test(p.outside) ? p.outside : "");
+    const full = t.en || p.inside.join(" / ");
+    return abbr && full ? { kind: "abbr", front: abbr, back: full, zh: "" } : null;
   }
 
-  // A term may carry a hand-written `cue` when its definition gives the name away.
   function glossaryCards(plan) {
     const cards = [];
     for (const cycle of plan.cycles) {
       for (const group of cycle.glossary || []) {
         for (const t of group.terms) {
+          const v = vocab(t);
+          if (!v) continue;
           cards.push({
             term: t.term,
             group: group.title,
             where: t.where || null,
-            front: t.cue ? plain(t.cue) : mask(t.def, t.term),
-            back: plain(t.term),
+            kind: v.kind,
+            front: v.front,
+            back: v.back,
+            zh: v.zh,
+            say: spoken(v.back),
             def: plain(t.def),
           });
         }
@@ -80,5 +104,5 @@
     return first.concat(rest).slice(0, n);
   }
 
-  root.StudyCards = { mask, glossaryCards, pick };
+  root.StudyCards = { vocab, glossaryCards, pick };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -440,9 +440,23 @@
     return (card) => !card.where || appendix.has(card.where) || Boolean(done[card.where]) || (cur && cur.id === card.where);
   }
 
+  function speak(text) {
+    const synth = window.speechSynthesis;
+    if (!synth || !window.SpeechSynthesisUtterance) return;
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    const voices = synth.getVoices();
+    const voice = voices.find((v) => /^en[-_]US/i.test(v.lang)) || voices.find((v) => /^en/i.test(v.lang));
+    if (voice) utterance.voice = voice;
+    utterance.lang = voice ? voice.lang : "en-US";
+    utterance.rate = 0.9;
+    synth.speak(utterance);
+  }
+
   function openDeck(plan, opener) {
     if (closeDeck) closeDeck();
     const cards = window.StudyCards.pick(window.StudyCards.glossaryCards(plan), DECK_SIZE, reachedCards(plan));
+    const canSpeak = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
     const overlay = document.createElement("div");
     overlay.className = "deck-overlay";
     overlay.setAttribute("role", "dialog");
@@ -450,19 +464,26 @@
     overlay.setAttribute("aria-label", "术语卡");
     overlay.innerHTML =
       '<button type="button" class="deck-close" aria-label="关闭术语卡">×</button>' +
-      '<p class="deck-hint">看正面的解释，说出英文术语，再点卡片翻面核对。关掉重开会换一组。</p>' +
+      '<p class="deck-hint">看正面的中文术语（或缩写），说出英文，再点卡片翻面核对' +
+      (canSpeak ? "，点 🔊 听发音" : "") + "。关掉重开会换一组。</p>" +
       '<div class="deck-grid">' +
       cards.map((c, i) => {
         const target = c.where ? plan.cycles.find((x) => x.id === c.where) : null;
         const where = target ? code(target) + " · " + target.title : "计划外";
         return (
-          '<button type="button" class="flashcard" aria-pressed="false" style="--i:' + i + '">' +
+          '<div class="flashcard" role="button" tabindex="0" aria-pressed="false" style="--i:' + i + '">' +
           '<span class="flashcard-inner">' +
           '<span class="face face-front"><span class="face-tag">' + esc(c.group) + "</span>" +
-          '<span class="face-text">' + esc(c.front) + "</span></span>" +
-          '<span class="face face-back"><span class="face-term">' + esc(c.back) + "</span>" +
+          '<span class="face-prompt">' + esc(c.front) + "</span>" +
+          '<span class="face-ask">' + (c.kind === "abbr" ? "英文全称是？" : "英文怎么说？") + "</span></span>" +
+          '<span class="face face-back">' +
+          '<span class="face-term">' + esc(c.back) + "</span>" +
+          '<span class="face-sub">' + esc(c.front) +
+          (canSpeak ? '<button type="button" class="face-say" data-say="' + esc(c.say) + '" aria-label="朗读 ' + esc(c.say) + '">🔊</button>' : "") +
+          "</span>" +
+          '<span class="face-def">' + esc(c.def) + "</span>" +
           '<span class="face-where">' + esc(where) + "</span></span>" +
-          "</span></button>"
+          "</span></div>"
         );
       }).join("") +
       "</div>";
@@ -476,6 +497,7 @@
     };
     closeDeck = () => {
       document.removeEventListener("keydown", onKey);
+      if (canSpeak) window.speechSynthesis.cancel();
       overlay.remove();
       document.body.style.overflow = prevOverflow;
       closeDeck = null;
@@ -485,10 +507,22 @@
     overlay.querySelector(".deck-close").addEventListener("click", () => closeDeck());
 
     const els = Array.from(overlay.querySelectorAll(".flashcard"));
+    const flip = (el) => {
+      const flipped = el.classList.toggle("flipped");
+      el.setAttribute("aria-pressed", String(flipped));
+    };
     els.forEach((el) => {
-      el.addEventListener("click", () => {
-        const flipped = el.classList.toggle("flipped");
-        el.setAttribute("aria-pressed", String(flipped));
+      el.addEventListener("click", () => flip(el));
+      el.addEventListener("keydown", (e) => {
+        if (e.target !== el || (e.key !== "Enter" && e.key !== " ")) return;
+        e.preventDefault();
+        flip(el);
+      });
+    });
+    overlay.querySelectorAll(".face-say").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        speak(btn.dataset.say);
       });
     });
 

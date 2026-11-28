@@ -46,7 +46,9 @@ test("plans have unique cycles, material-level questions and valid algorithm set
           assert.ok(group.title && group.terms.length > 0, label);
           for (const item of group.terms) {
             assert.ok(item.term && item.def, `${label}: ${item.term}`);
-            assert.ok(item.cue === undefined || (typeof item.cue === "string" && item.cue), `${label}: ${item.term} cue`);
+            for (const field of ["zh", "en", "abbr"]) {
+              assert.ok(item[field] === undefined || (typeof item[field] === "string" && item[field]), `${label}: ${item.term} ${field}`);
+            }
             assert.ok(!terms.has(item.term), `${label}: duplicate term ${item.term}`);
             terms.add(item.term);
             if (item.where !== undefined) {
@@ -105,23 +107,30 @@ test("the existing curriculum is included in order", () => {
   assert.equal(Object.values(plan.algorithms).flat().length, 69);
 });
 
-test("recall cards never show the term they ask for", () => {
+test("vocabulary cards ask for the English name of every Chinese term", () => {
   const plan = plans.find((item) => item.id === "ai-infra-inference");
   const cards = StudyCards.glossaryCards(plan);
+  const byTerm = new Map(cards.map((card) => [card.term, card]));
+  const cjk = /[\u3400-\u9fff]/;
   const glossaryTerms = plan.cycles.filter((c) => c.glossary).flatMap((c) => c.glossary.flatMap((g) => g.terms));
-  assert.equal(cards.length, glossaryTerms.length);
-  const generic = new Set(["token", "query", "key", "value", "attention", "cache", "model", "and", "the", "for", "with", "from", "per", "via"]);
+  for (const t of glossaryTerms) {
+    if (cjk.test(t.term.replace(/与|、/g, ""))) assert.ok(byTerm.has(t.term), `${t.term} has no card`);
+  }
   for (const card of cards) {
-    assert.ok(card.front && card.back, card.term);
-    const words = (card.back.match(/[A-Za-z][A-Za-z0-9]{2,}/g) || []).filter((w) => !generic.has(w.toLowerCase()));
-    for (const w of words) {
-      assert.doesNotMatch(card.front, new RegExp(`(?<![A-Za-z0-9])${w}`, "i"), `${card.term} shows "${w}"`);
-    }
-    for (const piece of card.back.split(/[（）()：:，,、/]|与| 和 /).map((s) => s.trim())) {
-      if (/[\u4e00-\u9fff]/.test(piece) && !/[A-Za-z]/.test(piece)) {
-        assert.ok(!card.front.includes(piece), `${card.term} shows "${piece}"`);
-      }
-    }
+    assert.ok(card.front && card.back && card.say && card.def, card.term);
+    assert.ok(!cjk.test(card.back) && /[A-Za-z]/.test(card.back), `${card.term}: back must be English`);
+    assert.equal(cjk.test(card.front), card.kind === "name", `${card.term}: front`);
+    assert.ok(!card.front.toLowerCase().includes(card.back.toLowerCase()), `${card.term} shows its answer`);
+  }
+  const answer = (term) => byTerm.get(term) && [byTerm.get(term).front, byTerm.get(term).back];
+  assert.deepEqual(answer("残差连接（residual connection）"), ["残差连接", "residual connection"]);
+  assert.deepEqual(answer("偏导数（partial derivative）"), ["偏导数", "partial derivative"]);
+  assert.deepEqual(answer("MLP（multilayer perceptron，多层感知机）"), ["多层感知机", "multilayer perceptron (MLP)"]);
+  assert.deepEqual(answer("P50 与 P99（percentile，分位数）"), ["分位数", "percentile (P50 / P99)"]);
+  assert.deepEqual(answer("LSTM（long short-term memory）"), ["LSTM", "long short-term memory"]);
+  assert.equal(byTerm.get("TTFT（time to first token，首 token 延迟）").say, "time to first token");
+  for (const englishOnly of ["token", "softmax", "vLLM", "FP8、INT8、INT4", "view 与 reshape（stride、contiguous）"]) {
+    assert.ok(!byTerm.has(englishOnly), `${englishOnly} should give no card`);
   }
 });
 
