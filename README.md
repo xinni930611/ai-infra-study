@@ -65,7 +65,11 @@ change your execution policy. `node server.mjs` also starts the website directly
   Chinese explanation and a 🔊 button that reads the name aloud with the
   browser's speech synthesis, and click again to flip it back. A card's
   "✓ 会了" button marks a term as already known so it is never dealt again;
-  the A5 page lists known terms with a chip that restores them. Cards come
+  the A5 page lists known terms with a chip that restores them. The "💡 怎么记"
+  button on a card's back opens a memory hint for the English name (syllables
+  and stress, word origin, a way to remember it, everyday usage and ties to ML
+  code) and marks the word as hard: every batch then includes up to three
+  hard words, and the A5 page shows a chip that clears the mark. Cards come
   first from cycles you have completed or are studying, and the "🔄 换一批"
   button next to the close button deals 10 different cards.
 - 69 algorithm practice links.
@@ -76,10 +80,11 @@ publishers, not mirrored. Internet access is needed to visit those resources.
 
 ### Progress and multiple computers
 
-Completion status and the terms marked as known on flashcards stay in browser
-`localStorage`, under `study-site.progress.v1`. They are **not committed to
-Git, sent to the server or automatically synchronized across computers**. A new
-computer starts with fresh progress even though it has the same learning plan.
+Completion status and the terms marked as known or hard on flashcards stay in
+browser `localStorage`, under `study-site.progress.v1`. They are **not committed
+to Git, sent to the server or automatically synchronized across computers**. A
+new computer starts with fresh progress even though it has the same learning
+plan.
 
 Use the same browser and URL to retain local progress. `localhost`, `127.0.0.1`,
 different ports, and opening `index.html` directly all use different browser
@@ -135,12 +140,15 @@ terms without it are shown as outside the plan. Write terms as
 Chinese → English card, and an English-only abbreviation such as
 `LSTM（long short-term memory）` into an abbreviation → full-name card. Terms
 with neither (`token`, `softmax`) make no card. Add `zh`, `en` or `abbr` to a
-term when the names parsed from `term` read badly.
+term when the names parsed from `term` read badly. Every card also needs a
+memory hint in `data/mnemonics.js`, keyed by the same `term` string; the tests
+fail when a card has none or a hint matches no card.
 
 ```text
 index.html           Website entry point
 assets/              Browser JavaScript and responsive styles
 data/plans.js        Learning plans and practice links
+data/mnemonics.js    Memory hints for the vocabulary cards
 problems/            Progressive Python coding exercises
 server.mjs           Dependency-free local static server
 test/                Offline Node.js tests

@@ -357,7 +357,7 @@ code {
 }
 
 .term-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.term-name { font-weight: 600; }
+.term-name { font-weight: 600; margin-right: auto; }
 .term-head .chip { flex: none; text-decoration: none; }
 .term .reveal { margin-top: 4px; }
 
@@ -502,6 +502,7 @@ code {
 }
 .face-say:hover { background: var(--accent-soft); }
 .face-def { font-size: 12.5px; line-height: 1.6; color: var(--muted); text-align: left; }
+.face-back .face-def { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
 .face-where { font-size: 12.5px; color: var(--muted); }
 .face-back .face-where { margin-top: auto; }
 
@@ -544,7 +545,93 @@ code {
 }
 .flashcard.is-known .card-known-note { display: block; }
 .deck-empty { margin: 0 0 16px; color: #fff; font-size: 15px; text-align: center; }
-.chip-known { margin-left: auto; cursor: pointer; font-family: inherit; color: var(--accent); border-color: var(--accent); background: none; }
+.chip-known { cursor: pointer; font-family: inherit; color: var(--accent); border-color: var(--accent); background: none; }
+.chip-hard { cursor: pointer; font-family: inherit; color: var(--warn); border-color: var(--warn); background: var(--warn-soft); }
+
+/* Hard words: flagged on the card front, and the memory hint panel opened from the back. */
+.hard-tag { display: none; color: var(--warn); }
+.flashcard.is-hard .hard-tag { display: inline; }
+.face-memo {
+  align-self: center;
+  padding: 3px 12px;
+  border: 1px solid var(--warn);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--warn);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.face-memo:hover { background: var(--warn-soft); }
+.face-memo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.memo-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(10, 12, 16, 0.6);
+}
+.memo-layer[hidden] { display: none; }
+.memo-panel {
+  position: relative;
+  width: min(580px, 100%);
+  max-height: 85vh;
+  overflow: auto;
+  padding: 22px 24px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  color: var(--text);
+}
+.memo-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.memo-close:hover { background: var(--surface-2); }
+.memo-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; padding-right: 36px; }
+.memo-term { font-size: 21px; font-weight: 700; }
+.memo-zh { color: var(--muted); }
+.memo-body { display: grid; grid-template-columns: max-content 1fr; gap: 10px 14px; margin: 0; font-size: 14px; line-height: 1.75; }
+.memo-body dt { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.memo-body dd { margin: 0; }
+.memo-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--warn);
+  font-size: 13px;
+}
+.memo-unhard {
+  padding: 3px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.memo-unhard:hover { color: var(--text); border-color: var(--accent); }
 
 @media (max-width: 1240px) {
   .deck-grid { width: 100%; grid-template-columns: repeat(5, minmax(0, 1fr)); }

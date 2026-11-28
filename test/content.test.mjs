@@ -10,8 +10,9 @@ const context = { window: {} };
 const source = readFileSync(join(root, "data", "plans.js"), "utf8");
 runInNewContext(source, context);
 runInNewContext(readFileSync(join(root, "assets", "cards.js"), "utf8"), context);
+runInNewContext(readFileSync(join(root, "data", "mnemonics.js"), "utf8"), context);
 const plans = context.window.STUDY_PLANS;
-const { StudyCards } = context.window;
+const { StudyCards, STUDY_MNEMONICS: mnemonics } = context.window;
 
 test("browser scripts parse and content has no machine-specific dependencies", () => {
   new Script(readFileSync(join(root, "assets", "app.js"), "utf8"));
@@ -144,4 +145,35 @@ test("a deck draws distinct cards and prefers reached cycles", () => {
   const small = StudyCards.pick(cards, 10, (c) => c.term === "t20", random);
   assert.equal(small[0].term, "t20");
   assert.equal(small.length, 10);
+});
+
+test("a batch includes hard words, avoids the previous batch and fills up when short", () => {
+  const cards = Array.from({ length: 40 }, (_, i) => ({ term: `t${i}` }));
+  let seed = 7;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const hard = (c) => ["t1", "t2", "t3", "t4", "t5"].includes(c.term);
+  const batch = StudyCards.deal(cards, 10, { hard, maxHard: 3, random });
+  assert.equal(new Set(batch.map((c) => c.term)).size, 10);
+  assert.equal(batch.filter(hard).length, 3);
+  const previous = new Set(batch.map((c) => c.term));
+  const next = StudyCards.deal(cards, 10, { hard, maxHard: 3, avoid: (c) => previous.has(c.term), random });
+  assert.ok(next.every((c) => !previous.has(c.term)));
+  assert.equal(next.filter(hard).length, 2);
+  const mostlyHard = StudyCards.deal(cards.slice(0, 12), 10, { hard: (c) => c.term !== "t0", maxHard: 3, random });
+  assert.equal(mostlyHard.length, 10);
+});
+
+test("every vocabulary card has a memory hint and every hint belongs to a card", () => {
+  const plan = plans.find((item) => item.id === "ai-infra-inference");
+  const terms = new Set(StudyCards.glossaryCards(plan).map((card) => card.term));
+  for (const term of terms) {
+    const memo = mnemonics[term];
+    assert.ok(memo, `${term} has no memory hint`);
+    for (const field of ["pron", "root", "hook"]) assert.ok(typeof memo[field] === "string" && memo[field].trim(), `${term}: ${field}`);
+    for (const [field, text] of Object.entries(memo)) {
+      assert.ok(["pron", "root", "hook", "daily", "link"].includes(field), `${term}: unknown field ${field}`);
+      assert.ok(typeof text === "string" && text.trim(), `${term}: ${field}`);
+    }
+  }
+  for (const term of Object.keys(mnemonics)) assert.ok(terms.has(term), `hint for unknown card ${term}`);
 });

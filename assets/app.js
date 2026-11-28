@@ -2,6 +2,7 @@
   "use strict";
 
   const PLANS = window.STUDY_PLANS || [];
+  const MNEMONICS = window.STUDY_MNEMONICS || {};
   const STORAGE_KEY = "study-site.progress.v1";
   const app = document.getElementById("app");
 
@@ -37,21 +38,26 @@
     saveAll(all);
   }
 
-  // Glossary terms marked as already known never come up on flashcards again.
-  function knownMap(planId) {
+  // Per-term flashcard marks: `known` terms are never dealt again, `hard` terms come up more often.
+  function marksMap(planId, kind) {
     const entry = loadAll()[planId];
-    return (entry && entry.known) || {};
+    return (entry && entry[kind]) || {};
   }
 
-  function setKnown(planId, term, known) {
+  function setMark(planId, kind, term, on) {
     const all = loadAll();
     const entry = all[planId] || { completed: {} };
-    entry.known = entry.known || {};
-    if (known) entry.known[term] = new Date().toISOString();
-    else delete entry.known[term];
+    entry[kind] = entry[kind] || {};
+    if (on) entry[kind][term] = new Date().toISOString();
+    else delete entry[kind][term];
     all[planId] = entry;
     saveAll(all);
   }
+
+  const knownMap = (planId) => marksMap(planId, "known");
+  const setKnown = (planId, term, on) => setMark(planId, "known", term, on);
+  const hardMap = (planId) => marksMap(planId, "hard");
+  const setHard = (planId, term, on) => setMark(planId, "hard", term, on);
 
   // Appendix cycles are optional extras: they never count toward progress.
   function mainCycles(plan) {
@@ -242,31 +248,39 @@
   function glossarySections(plan, cycle) {
     const total = cycle.glossary.reduce((sum, group) => sum + group.terms.length, 0);
     const known = knownMap(plan.id);
-    const knownCount = cycle.glossary.reduce((sum, group) => sum + group.terms.filter((t) => known[t.term]).length, 0);
+    const hard = hardMap(plan.id);
+    const count = (marks) => cycle.glossary.reduce((sum, group) => sum + group.terms.filter((t) => marks[t.term]).length, 0);
+    const knownCount = count(known);
+    const hardCount = count(hard);
     return (
       '<div class="glossary-intro"><p class="muted">共 ' + total + " 个术语。先只看术语，用一两句话说出它是什么、为什么需要它，再展开核对。" +
       "说不清的，点右边的周期编号回去补；标“计划外”的表示计划里没有专门讲，这里的解释就是全部。" +
-      (knownCount ? "已标记会了 " + knownCount + " 个，它们不再出现在术语卡里；点术语旁边的“✓ 会了”可以恢复。" : "") + "</p>" +
+      (knownCount ? "已标记会了 " + knownCount + " 个，它们不再出现在术语卡里；点术语旁边的“✓ 会了”可以恢复。" : "") +
+      (hardCount ? "难词 " + hardCount + " 个，术语卡里会多抽到；点“难词”标签可以取消。" : "") + "</p>" +
       '<button type="button" class="btn btn-primary" data-action="cards">🃏 抽 10 张卡，练英文名</button></div>' +
       cycle.glossary.map((group) =>
         '<section class="section"><h2>' + esc(group.title) +
         '<span class="section-meta">' + group.terms.length + " 个</span></h2>" +
-        '<ul class="terms">' + group.terms.map((t) => glossaryItem(plan, t, Boolean(known[t.term]))).join("") + "</ul></section>"
+        '<ul class="terms">' + group.terms.map((t) => glossaryItem(plan, t, Boolean(known[t.term]), Boolean(hard[t.term]))).join("") + "</ul></section>"
       ).join("")
     );
   }
 
-  function glossaryItem(plan, t, known) {
+  function glossaryItem(plan, t, known, hard) {
     const target = t.where ? plan.cycles.find((c) => c.id === t.where) : null;
     const where = target
       ? '<a class="chip" href="' + cycleHref(plan, target) + '" title="' + esc(target.title) + '">' + code(target) + "</a>"
       : '<span class="chip">计划外</span>';
+    const hardChip = hard
+      ? '<button type="button" class="chip chip-hard" data-action="unhard" data-term="' + esc(t.term) +
+        '" title="难词，术语卡里会多抽到；点一下取消">难词</button>'
+      : "";
     const knownChip = known
       ? '<button type="button" class="chip chip-known" data-action="unknow" data-term="' + esc(t.term) +
         '" title="已标记会了，不出现在术语卡里；点一下恢复">✓ 会了</button>'
       : "";
     return (
-      '<li class="term"><div class="term-head"><span class="term-name">' + fmt(t.term) + "</span>" + knownChip + where + "</div>" +
+      '<li class="term"><div class="term-head"><span class="term-name">' + fmt(t.term) + "</span>" + hardChip + knownChip + where + "</div>" +
       '<details class="reveal"><summary>查看解释</summary><div class="a">' + fmt(t.def) + "</div></details></li>"
     );
   }
@@ -435,6 +449,12 @@
         render();
       });
     });
+    app.querySelectorAll('[data-action="unhard"]').forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setHard(plan.id, btn.dataset.term, false);
+        render();
+      });
+    });
     const completeBtn = app.querySelector('[data-action="complete"]');
     if (completeBtn) {
       completeBtn.addEventListener("click", () => {
@@ -455,6 +475,7 @@
   // ---------------------------------------------------------------- recall cards
 
   const DECK_SIZE = 10;
+  const HARD_PER_DEAL = 3;
   let closeDeck = null;
 
   function hasGlossary(plan) {
@@ -486,6 +507,7 @@
     if (closeDeck) closeDeck(false);
     const canSpeak = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
     const allCards = window.StudyCards.glossaryCards(plan);
+    const byTerm = new Map(allCards.map((c) => [c.term, c]));
     let changed = false;
     let lastBatch = new Set();
     const overlay = document.createElement("div");
@@ -497,16 +519,33 @@
       '<button type="button" class="deck-shuffle">🔄 换一批</button>' +
       '<button type="button" class="deck-close" aria-label="关闭术语卡">×</button>' +
       '<p class="deck-hint">看正面的中文术语（或缩写），说出英文，再点卡片翻面核对' +
-      (canSpeak ? "，点 🔊 听发音" : "") + "。已经会的点右上角“✓ 会了”，以后不再出现。点右上角“换一批”换 10 张新卡。</p>" +
+      (canSpeak ? "，点 🔊 听发音" : "") + "。记不住就点背面的“💡 怎么记”看词根联想，这个词会记成难词，之后多抽到。" +
+      "已经会的点右上角“✓ 会了”，以后不再出现。点右上角“换一批”换 10 张新卡。</p>" +
       '<p class="deck-empty" hidden>所有卡片都标记成会了。到 A5 术语表，点术语旁边的“✓ 会了”可以恢复。</p>' +
-      '<div class="deck-grid"></div>';
+      '<div class="deck-grid"></div>' +
+      '<div class="memo-layer" hidden><div class="memo-panel" role="dialog" aria-modal="true" aria-label="怎么记"></div></div>';
 
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     document.body.appendChild(overlay);
 
+    const memoLayer = overlay.querySelector(".memo-layer");
+    const memoPanel = overlay.querySelector(".memo-panel");
+    let memoOpener = null;
+    const closeMemo = () => {
+      memoLayer.hidden = true;
+      memoPanel.innerHTML = "";
+      if (memoOpener && memoOpener.isConnected) memoOpener.focus();
+      memoOpener = null;
+    };
+    memoLayer.addEventListener("click", (e) => {
+      if (e.target === memoLayer) closeMemo();
+    });
+
     const onKey = (e) => {
-      if (e.key === "Escape") closeDeck();
+      if (e.key !== "Escape") return;
+      if (!memoLayer.hidden) closeMemo();
+      else closeDeck();
     };
     // Re-render the page underneath when marks changed, so the glossary shows them.
     closeDeck = (rerender = true) => {
@@ -522,13 +561,54 @@
     overlay.querySelector(".deck-close").addEventListener("click", () => closeDeck());
     overlay.querySelector(".deck-shuffle").addEventListener("click", () => deal());
 
-    const cardHtml = (c, i) => {
+    const markHard = (term, on) => {
+      setHard(plan.id, term, on);
+      changed = true;
+      overlay.querySelectorAll(".flashcard").forEach((el) => {
+        if (el.dataset.term === term) el.classList.toggle("is-hard", on);
+      });
+    };
+
+    const MEMO_PARTS = [["pron", "读音"], ["root", "词根"], ["hook", "联想"], ["daily", "日常英语"], ["link", "和所学的联系"]];
+    function openMemo(term, from) {
+      const c = byTerm.get(term);
+      const memo = MNEMONICS[term];
+      if (!c || !memo) return;
+      memoOpener = from;
+      memoPanel.innerHTML =
+        '<button type="button" class="memo-close" aria-label="关闭">×</button>' +
+        '<div class="memo-head"><span class="memo-term">' + esc(c.back) + "</span>" +
+        '<span class="memo-zh">' + esc(c.front) + "</span>" +
+        (canSpeak ? '<button type="button" class="face-say" data-say="' + esc(c.say) + '" aria-label="朗读 ' + esc(c.say) + '">🔊</button>' : "") +
+        "</div>" +
+        '<dl class="memo-body">' +
+        "<dt>意思</dt><dd>" + fmt(c.def) + "</dd>" +
+        MEMO_PARTS.filter(([key]) => memo[key]).map(([key, label]) =>
+          "<dt>" + label + "</dt><dd>" + fmt(memo[key]) + "</dd>").join("") +
+        "</dl>" +
+        '<div class="memo-foot"><span>已记成难词，之后会多抽到。</span>' +
+        '<button type="button" class="memo-unhard">不算难词</button></div>';
+      memoPanel.querySelector(".memo-close").addEventListener("click", closeMemo);
+      const say = memoPanel.querySelector(".face-say");
+      if (say) say.addEventListener("click", () => speak(say.dataset.say));
+      const unhard = memoPanel.querySelector(".memo-unhard");
+      unhard.addEventListener("click", () => {
+        const nowHard = !Boolean(hardMap(plan.id)[term]);
+        markHard(term, nowHard);
+        unhard.previousElementSibling.textContent = nowHard ? "已记成难词，之后会多抽到。" : "已取消难词。";
+        unhard.textContent = nowHard ? "不算难词" : "还是记成难词";
+      });
+      memoLayer.hidden = false;
+      memoPanel.querySelector(".memo-close").focus();
+    }
+
+    const cardHtml = (c, i, hard) => {
       const target = c.where ? plan.cycles.find((x) => x.id === c.where) : null;
       const where = target ? code(target) + " · " + target.title : "计划外";
       return (
-        '<div class="flashcard" role="button" tabindex="0" aria-pressed="false" data-term="' + esc(c.term) + '" style="--i:' + i + '">' +
+        '<div class="flashcard' + (hard ? " is-hard" : "") + '" role="button" tabindex="0" aria-pressed="false" data-term="' + esc(c.term) + '" style="--i:' + i + '">' +
         '<span class="flashcard-inner">' +
-        '<span class="face face-front"><span class="face-tag">' + esc(c.group) + "</span>" +
+        '<span class="face face-front"><span class="face-tag">' + esc(c.group) + '<span class="hard-tag"> · 难词</span></span>' +
         '<span class="face-prompt">' + esc(c.front) + "</span>" +
         '<span class="face-ask">' + (c.kind === "abbr" ? "英文全称是？" : "英文怎么说？") + "</span></span>" +
         '<span class="face face-back">' +
@@ -536,6 +616,7 @@
         '<span class="face-sub">' + esc(c.front) +
         (canSpeak ? '<button type="button" class="face-say" data-say="' + esc(c.say) + '" aria-label="朗读 ' + esc(c.say) + '">🔊</button>' : "") +
         "</span>" +
+        (MNEMONICS[c.term] ? '<button type="button" class="face-memo">💡 怎么记</button>' : "") +
         '<span class="face-def">' + esc(c.def) + "</span>" +
         '<span class="face-where">' + esc(where) + "</span></span>" +
         "</span>" +
@@ -550,12 +631,18 @@
       el.setAttribute("aria-pressed", String(flipped));
     };
 
-    // Deals DECK_SIZE cards that are not marked known, avoiding the previous batch when enough remain.
+    // Deals DECK_SIZE cards that are not marked known: up to HARD_PER_DEAL hard words, avoiding the
+    // previous batch when enough cards remain.
     function deal() {
       const known = knownMap(plan.id);
+      const hard = hardMap(plan.id);
       const pool = allCards.filter((c) => !known[c.term]);
-      const fresh = pool.filter((c) => !lastBatch.has(c.term));
-      const cards = window.StudyCards.pick(fresh.length >= DECK_SIZE ? fresh : pool, DECK_SIZE, reachedCards(plan));
+      const cards = window.StudyCards.deal(pool, DECK_SIZE, {
+        avoid: (c) => lastBatch.has(c.term),
+        hard: (c) => Boolean(hard[c.term]),
+        maxHard: HARD_PER_DEAL,
+        preferred: reachedCards(plan),
+      });
       lastBatch = new Set(cards.map((c) => c.term));
       if (canSpeak) window.speechSynthesis.cancel();
 
@@ -563,7 +650,7 @@
       overlay.querySelector(".deck-empty").hidden = cards.length > 0;
       overlay.querySelector(".deck-shuffle").hidden = pool.length <= cards.length;
       overlay.classList.remove("dealt");
-      gridEl.innerHTML = cards.map(cardHtml).join("");
+      gridEl.innerHTML = cards.map((c, i) => cardHtml(c, i, Boolean(hard[c.term]))).join("");
 
       const els = Array.from(gridEl.querySelectorAll(".flashcard"));
       els.forEach((el) => {
@@ -572,6 +659,14 @@
           if (e.target !== el || (e.key !== "Enter" && e.key !== " ")) return;
           e.preventDefault();
           flip(el);
+        });
+      });
+      gridEl.querySelectorAll(".face-memo").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const term = btn.closest(".flashcard").dataset.term;
+          markHard(term, true);
+          openMemo(term, btn);
         });
       });
       gridEl.querySelectorAll(".face-say").forEach((btn) => {

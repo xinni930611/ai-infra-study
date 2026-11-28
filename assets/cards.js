@@ -104,5 +104,22 @@
     return first.concat(rest).slice(0, n);
   }
 
-  root.StudyCards = { vocab, glossaryCards, pick };
+  // One batch of n cards in random order. Cards passing `avoid` (the previous batch) are left out
+  // when enough others remain; up to `maxHard` cards passing `hard` are always included, more only
+  // when there are too few other cards; the rest prefer `preferred`.
+  function deal(cards, n, options) {
+    const o = options || {};
+    const rnd = o.random || Math.random;
+    const isHard = o.hard || (() => false);
+    const avoid = o.avoid || (() => false);
+    const maxHard = o.maxHard === undefined ? n : o.maxHard;
+    const fresh = cards.filter((c) => !avoid(c));
+    const pool = fresh.length >= n ? fresh : cards;
+    const hard = shuffle(pool.filter(isHard), rnd);
+    const others = pick(pool.filter((c) => !isHard(c)), n, o.preferred || (() => true), rnd);
+    const takeHard = Math.min(hard.length, n, Math.max(maxHard, n - others.length));
+    return shuffle(hard.slice(0, takeHard).concat(others.slice(0, n - takeHard)), rnd);
+  }
+
+  root.StudyCards = { vocab, glossaryCards, pick, deal };
 })(typeof window !== "undefined" ? window : globalThis);

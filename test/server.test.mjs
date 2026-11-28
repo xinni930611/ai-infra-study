@@ -45,7 +45,7 @@ test("serves the homepage and every local script/style it references", async () 
   assert.equal(page.status, 200);
   assert.match(page.headers["content-type"], /^text\/html/);
   const assets = [...page.body.matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
-  assert.equal(assets.length, 4);
+  assert.equal(assets.length, 5);
   for (const asset of assets) {
     const res = await get(`/${asset}`);
     assert.equal(res.status, 200, asset);
