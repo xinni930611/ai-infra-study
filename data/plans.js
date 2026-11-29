@@ -1093,7 +1093,7 @@ window.STUDY_PLANS = [
             url: "https://www.youtube.com/watch?v=kCc8FmEb1nY",
             minutes: 180,
             scope:
-              "全看并跟着敲代码，从 bigram 模型一路做到完整的 Transformer block。没有 GPU 时把模型调小（例如 n_layer=4、n_embd=64），但 block_size 建议保留 256，方便后面测较长序列；CPU 或 Colab 免费版都能跑。",
+              "视频本身 1 小时 56 分；这里的时长按跟着敲代码、跑训练估算，约 3 小时。全看并跟着敲代码，从 bigram 模型一路做到完整的 Transformer block。没有 GPU 时把模型调小（例如 n_layer=4、n_embd=64），但 block_size 建议保留 256，方便后面测较长序列；CPU 或 Colab 免费版都能跑。",
             why: "业内公认最好的“从零实现”教程，跟着写一遍比读十篇文章都管用。",
             selfTest: [
               {
