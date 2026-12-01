@@ -290,17 +290,6 @@ window.STUDY_PLANS = [
             ],
           },
         ],
-        practice: {
-          title: "用自己写的 micrograd 训练一个小网络",
-          minutes: 60,
-          intro: "跟着视频写完代码后再做这个练习。",
-          steps: [
-            "用视频里的 4 个小样本训练 MLP，画出 loss 随迭代次数的曲线。",
-            "学习率分别取 0.001、0.05、0.5，各跑 50 步，比较 loss 的变化，写下“太小”和“太大”分别会怎样。",
-            "故意去掉梯度清零那一行，观察 loss 会出现什么现象，并解释原因。",
-            "数一数你的 MLP 一共有多少个参数，和 3Blue1Brown 网络的 13,002 个比一比。",
-          ],
-        },
       },
 
       // ---------------------------------------------------------------- P2
@@ -465,17 +454,6 @@ window.STUDY_PLANS = [
             ],
           },
         ],
-        practice: {
-          title: "改造 makemore 的 MLP",
-          minutes: 45,
-          intro: "在跟着视频写好的 MLP 版本上做实验。",
-          steps: [
-            "把 embedding 维度从 2 改成 10，记录 train / dev loss 的变化。",
-            "把上下文长度从 3 个字符改成 5 个，再记录一次。",
-            "根据 train 与 dev loss 的差距，判断每次修改后是欠拟合还是过拟合，写下理由。",
-            "数一数模型的参数量，其中 embedding 表占多少？",
-          ],
-        },
       },
 
       // ---------------------------------------------------------------- P3
@@ -494,7 +472,7 @@ window.STUDY_PLANS = [
             url: "https://www.youtube.com/watch?v=yCC09vCHzF8",
             minutes: 60,
             scope: "看 0:00 到 31:20 和 43:30 到结尾，约 58 分钟。前一段讲 RNN、字符级语言模型、min-char-rnn 的逐行讲解，以及生成的莎士比亚、Linux 源码和可解释的神经元。后一段讲多层 RNN、LSTM、梯度消失与爆炸和 GRU。中间 31:20 到 43:30 讲图像描述生成，可以跳过。",
-            why: "主讲人就是写 RNN 那篇经典博客和 min-char-rnn 的 Karpathy。课上逐行讲解了本周期练习要跑的 min-char-rnn，还讲了梯度消失和爆炸的原因。LSTM 的部分讲得比较快，接着看下面 StatQuest 的视频补上。",
+            why: "主讲人就是写 RNN 那篇经典博客和 min-char-rnn 的 Karpathy。课上逐行讲解了下面那份 min-char-rnn 代码，还讲了梯度消失和爆炸的原因。LSTM 的部分讲得比较快，接着看下面 StatQuest 的视频补上。",
             selfTest: [
               {
                 q: "vanilla RNN 的隐藏状态怎么更新？为什么它能处理任意长度的序列？",
@@ -515,6 +493,25 @@ window.STUDY_PLANS = [
               {
                 q: "梯度爆炸和梯度消失分别怎么处理？",
                 a: "梯度爆炸用梯度裁剪，梯度的范数超过阈值就按比例缩小。梯度消失靠换成 LSTM、GRU 这类用加法更新状态的结构。课上也提到，用 LSTM 时通常仍然会做梯度裁剪。",
+              },
+            ],
+          },
+          {
+            type: "代码",
+            title: "karpathy/min-char-rnn.py",
+            source: "GitHub Gist",
+            url: "https://gist.github.com/karpathy/d4dee566867f8291f086",
+            minutes: 30,
+            scope: "约 110 行 numpy 写的字符级 RNN 语言模型，只依赖 numpy，CPU 就能跑。对照上面 CS231n 第 10 讲逐行讲解的那一段读，重点找隐藏状态更新的那一行 `hs[t] = np.tanh(...)`。想跑起来的话，准备一个几十 KB 的英文文本作为 input.txt。",
+            why: "上面那一讲就是对着这份代码讲的，是 Karpathy 本人写的最小 RNN 实现。",
+            selfTest: [
+              {
+                q: "为什么这个前向循环没法在时间维度上并行？",
+                a: "hs[t] 依赖 hs[t−1]，必须等上一步算完才能算这一步，所以时间维度上只能串行。C1 会看到 Transformer 如何一次处理所有位置。",
+              },
+              {
+                q: "`hidden_size = 100` 时，不管读了多少字符，模型的“记忆”一共是多少个数？和 Transformer 的 KV cache 比有什么不同？",
+                a: "始终是 100 个数（隐藏状态向量），与读了多少字符无关。Transformer 为每个 token 都保留 K / V 向量，KV cache 随序列长度线性增长，这正是推理时显存压力的来源。",
               },
             ],
           },
@@ -738,24 +735,6 @@ window.STUDY_PLANS = [
             ],
           },
         ],
-        practice: {
-          title: "读懂并跑通 min-char-rnn",
-          minutes: 90,
-          intro:
-            "Karpathy 用约 110 行 numpy 写的字符级 RNN 语言模型（GitHub Gist：karpathy/min-char-rnn.py），只依赖 numpy，CPU 就能跑。",
-          steps: [
-            "下载 min-char-rnn.py（https://gist.github.com/karpathy/d4dee566867f8291f086），准备一个几十 KB 的英文文本作为 input.txt，运行并观察生成的文本怎样随训练变好。",
-            "逐行加注释，找到隐藏状态更新的那一行 `hs[t] = np.tanh(...)`，对照 CS231n 第 10 讲里 Karpathy 逐行讲解 min-char-rnn 的那一段。",
-            "回答：`seq_length = 25` 是什么意思？为什么训练时只“展开”固定的步数？",
-            "回答：为什么这个前向循环没法在时间维度上并行？",
-            "回答：`hidden_size = 100` 时，不管读了多少字符，模型的“记忆”一共是多少个数？和 C3 将要计算的 KV cache 对比一下。",
-          ],
-          answer: [
-            "seq_length = 25：每次只把 RNN 展开 25 步做前向和反向传播（截断的反向传播），隐藏状态在相邻片段之间延续。展开越长，占用的内存越多，梯度也越难传回去。",
-            "并行：hs[t] 依赖 hs[t−1]，必须等上一步算完才能算这一步，所以时间维度上只能串行。C1 会看到 Transformer 如何一次处理所有位置。",
-            "记忆：始终是 100 个数（隐藏状态向量），与读了多少字符无关。Transformer 为每个 token 都保留 K / V 向量，KV cache 随序列长度线性增长——这正是推理时显存压力的来源。",
-          ],
-        },
       },
 
       // ---------------------------------------------------------------- C1
@@ -1033,17 +1012,6 @@ window.STUDY_PLANS = [
             ],
           },
         ],
-        practice: {
-          title: "画出一个请求的完整生命周期",
-          minutes: 60,
-          intro: "纸笔或 Excalidraw 都可以，重点是自己能讲清楚。",
-          steps: [
-            "以一个 chat 请求“用一句话解释什么是 KV cache”为例，画出从 HTTP 请求进入到流式返回的全过程。",
-            "必须包含：tokenize → embedding → N 层 Transformer（attention + MLP）→ logits → sampling → detokenize → 流式返回。",
-            "标出哪一段属于 prefill、哪一段属于 decode，循环发生在哪里，有哪些停止条件。",
-            "在图上圈出：哪些计算在每生成一个 token 时都被重复做了？（为 C2 做铺垫）",
-          ],
-        },
       },
 
       // ---------------------------------------------------------------- C2
@@ -1125,125 +1093,11 @@ window.STUDY_PLANS = [
             selfTest: [
               {
                 q: "读 gpt.py 的 generate()：每生成一个 token，模型要对多少个 token 做前向计算？最后用到了哪部分输出？",
-                a: "每一步都对整个（裁剪后的）序列做完整前向，却只取最后一个位置的 logits（logits[:, -1, :]）来采样。前面位置的计算每一步都在重复——这正是本周期练习要用 KV cache 消除的浪费。",
+                a: "每一步都对整个（裁剪后的）序列做完整前向，却只取最后一个位置的 logits（logits[:, -1, :]）来采样。前面位置的计算每一步都在重复——这正是 KV cache 要消除的浪费。",
               },
               {
                 q: "照这种写法，生成第 t 个 token 的计算量大约与什么成正比？加了 KV cache 之后呢？",
                 a: "无缓存时每一步都对全部 t 个 token 做前向：线性层 O(t)，attention O(t²)；生成 n 个 token 累计约为线性层 O(n²)、attention O(n³)。有缓存后每一步只处理 1 个新 token：线性层 O(1)，attention O(t)；累计约为线性层 O(n)、attention O(n²)。",
-              },
-            ],
-          },
-          {
-            type: "视频",
-            title: "LLaMA explained: KV-Cache, Rotary Positional Embedding, RMS Norm, Grouped Query Attention, SwiGLU",
-            source: "Umar Jamil",
-            url: "https://www.youtube.com/watch?v=Mn_9W1nCFLo&t=2422s",
-            minutes: 15,
-            scope: "只看 40:22 到 54:00 讲 KV cache 的一段，约 14 分钟。链接会从 40:22 开始播放。前面的 RMSNorm、旋转位置编码和后面的 GQA、SwiGLU 暂时不用看，GQA 在 C3 会学到。",
-            why: "用一步步展开的矩阵图讲清 KV cache 省掉了哪些重复计算，以及为什么只缓存 K 和 V。",
-            selfTest: [
-              {
-                q: "不加缓存时，生成第 4 个 token 的那一步里，哪些计算是重复的？",
-                a: "4 个 token 都要重新算 Q、K、V，得到 4 × 4 的注意力矩阵和 4 个输出，但只用得到最后一个位置的输出。前 3 行的点积在前几步就已经算过了。",
-              },
-              {
-                q: "为什么只缓存 K 和 V，不缓存 Q？",
-                a: "因为有 causal mask，每个 token 只和它之前的 token 交互，旧 token 的结果不会再变。新的一步只需要新 token 那一行，也就是用新 token 的 q 去乘全部历史的 K，再对全部历史的 V 加权求和。旧 token 的 q 以后再也用不到，所以不用存。",
-              },
-              {
-                q: "用了 KV cache 之后，每一步 attention 的矩阵形状变成什么？",
-                a: "q 是 1 × d，缓存的 K 是 t × d，点积得到 1 × t 的分数，再乘 t × d 的 V，只得到新 token 的一个输出。新 token 的 k、v 追加进缓存，留给下一步用。",
-              },
-            ],
-          },
-          {
-            type: "视频",
-            title: "Build A Reasoning Model From Scratch 2: Loading a Base Model, Text Generation, and KV Caching",
-            source: "Sebastian Raschka",
-            url: "https://www.youtube.com/watch?v=BJua0yjO5dk&t=4474s",
-            minutes: 15,
-            scope: "只看 1:14:34 到 1:24:31，约 10 分钟，讲 KV cache 的原理、怎样改生成代码和测速。链接会从 1:14:34 开始播放。有兴趣再看 1:30:33 到 1:35:32，对比 KV cache 和 torch.compile 叠加的效果。前面加载 Qwen3、逐个 token 生成的部分可以快速浏览。",
-            why: "《Understanding and Coding the KV Cache in LLMs from Scratch》作者本人边写代码边讲，和本周期练习要改的地方一一对应。",
-            selfTest: [
-              {
-                q: "给生成函数加上 KV cache 时，改了哪几处？",
-                a: "按层数初始化缓存，Qwen3 有 28 层，每一层各存一份 K、V。每个新请求开始前清空缓存。第一步把整个 prompt 输入一次，也就是 prefill。之后每一步只把新生成的那一个 token 输入模型，其余的从缓存里读。",
-              },
-              {
-                q: "不加缓存时，为什么生成越往后越慢？加了以后呢？",
-                a: "不加缓存时，每一步都要把越来越长的全部文本重新输入一遍，attention 的计算量随长度增长。加了缓存以后，每一步只处理一个新 token，只剩新 token 的 q 和所有缓存 k 的点积随长度增长，速度基本稳定。",
-              },
-              {
-                q: "作者在 CPU 上测到多大的加速？他说这份实现在哪方面不是最优的？",
-                a: "从每秒约 5 个 token 提升到约 29 个，再加上 torch.compile 还能再快将近一倍。这份实现为了在 CPU、Mac（MPS）和 CUDA 上都能跑，没有专门针对 GPU 优化，他另外准备了一份更复杂的优化版本。",
-              },
-            ],
-          },
-          {
-            type: "文章",
-            title: "Understanding and Coding the KV Cache in LLMs from Scratch",
-            source: "Sebastian Raschka",
-            url: "https://magazine.sebastianraschka.com/p/coding-the-kv-cache-in-llms",
-            minutes: 45,
-            optional: true,
-            scope: "上面视频的文字版，代码基于 GPT-2。重点看代码改动，包括缓存 K / V、位置偏移、何时清空缓存。",
-            why: "比视频多讲了 KV cache 的代价，以及新 token 的位置编码要从哪里接着算。",
-            selfTest: [
-              {
-                q: "文中列出的 KV cache 的代价有哪些？",
-                a: "代码更复杂；显存占用增加（这是作者最初没把它放进书里的主要原因）；而且不能用于训练。",
-              },
-              {
-                q: "加入 KV cache 时，模型的前向逻辑需要改哪几处？",
-                a: "缓存每一层的 K / V，每次只为新 token 计算 K / V 并拼接到缓存后面；记录当前位置，让新 token 拿到正确的位置嵌入（不是从 0 开始）；开始新的生成前清空（reset）缓存。",
-              },
-              {
-                q: "作者在小模型上测到多大的加速？他说这份实现在哪方面没有优化？",
-                a: "124M 参数的模型、200 个 token，在 CPU 上约 5 倍加速。这份实现以可读性为主，每一步都拼接张量；要在 GPU 上跑得快，需要预先分配缓存张量，而不是反复拼接。",
-              },
-            ],
-          },
-          {
-            type: "文章",
-            title: "KV Cache from scratch in nanoVLM",
-            source: "Hugging Face",
-            url: "https://huggingface.co/blog/kv-cache",
-            minutes: 25,
-            optional: true,
-            scope: "换一个代码库再看一遍同一件事。精读 Where Redundancy Creeps In、How KV Caching Fixes It，以及 Prefill vs Decode in the Generation Loop。",
-            why: "附带真实的加速数据，并把 prefill 和 decode 在生成循环里的分工写得很清楚。",
-            selfTest: [
-              {
-                q: "文中说的“冗余”具体在哪里？",
-                a: "每生成一个新 token，都要把之前所有 token 的 K、V 重新算一遍，而它们其实没有变化。",
-              },
-              {
-                q: "为什么只缓存 K 和 V，不缓存 Q？",
-                a: "由于 causal mask，旧 token 的结果不再变化；新 token 只需要用它自己的 Q 去查询所有历史 K / V。旧 token 的 Q 在后续步骤里再也不会被用到，所以无需保存。",
-              },
-              {
-                q: "nanoVLM 加入 KV cache 时改动了哪三个部分？有了缓存后 prefill 和 decode 各做什么？",
-                a: "改了 attention 模块（接收并更新 KV cache）、语言模型（逐层跟踪各自的缓存）、生成循环（区分 prefill 和 decode）。prefill 用完整 prompt 做一次前向，填满各层缓存；decode 每一步只输入一个新 token，把它的 K / V 追加进缓存，用它的 Q 对全部缓存做 attention。",
-              },
-            ],
-          },
-          {
-            type: "代码",
-            title: "karpathy/nanochat · engine.py",
-            source: "GitHub",
-            url: "https://github.com/karpathy/nanochat/blob/master/nanochat/engine.py",
-            minutes: 30,
-            optional: true,
-            scope: "看 KVCache 类（prefill / advance / reset）和 Engine.generate 的生成循环。",
-            why: "Karpathy 的完整小型 ChatGPT 实现，engine.py 就是一个极简推理引擎的雏形。",
-            selfTest: [
-              {
-                q: "KVCache.prefill(other) 是做什么用的？为什么这样设计？",
-                a: "把另一个缓存里已有的 K / V 复制进来。Engine 先用 batch = 1 对 prompt 做一次 prefill，再把这份缓存复制给 num_samples 行并行采样——prompt 只需计算一次。",
-              },
-              {
-                q: "KVCache 为什么要预先按最大长度分配张量，再用 advance() 移动位置？",
-                a: "避免每一步都拼接、重新分配张量（Raschka 文中提到的未优化之处）：缓存一次分配好，每一步只往对应位置写入，再推进位置计数。",
               },
             ],
           },
@@ -1272,18 +1126,59 @@ window.STUDY_PLANS = [
               },
             ],
           },
+          {
+            type: "代码",
+            title: "karpathy/llama2.c · run.c",
+            source: "GitHub",
+            url: "https://github.com/karpathy/llama2.c/blob/master/run.c",
+            minutes: 30,
+            scope:
+              "Karpathy 用纯 C 写的 Llama 2 推理，全文约 970 行，只读三处：`RunState` 里的 `key_cache` / `value_cache`（第 62–64 行，在 `malloc_run_state` 里一次 calloc 好）；`forward()` 的注意力部分（第 231–327 行，第 322 行的 `wo` 就是 W_O，第 325 行是残差）；`generate()` 的主循环（第 729–773 行）。RMSNorm、RoPE、GQA 的细节先跳过，也不用编译运行。",
+            why: "Karpathy 没有专门讲 KV cache 的视频，这份代码是他写的最小实现：缓存按最大长度预先分配，每一步把新 token 的 k、v 写进第 pos 格，注意力再从缓存里读 0..pos。自己给玩具 GPT 加 KV cache 时，可以逐行对照。",
+            selfTest: [
+              {
+                q: "`forward(token, pos)` 一次处理几个 token？新 token 的 k、v 存到哪里？",
+                a: "一次只处理一个 token。第 256–257 行让 `s->k`、`s->v` 直接指向缓存里第 l 层、第 pos 个位置的那一格，第 261–262 行的矩阵乘法把结果写进去，算完就已经缓存好了，不需要拼接。",
+              },
+              {
+                q: "为什么 `forward()` 里找不到 causal mask？",
+                a: "第 290 行和第 309 行的循环只跑 t = 0..pos，pos 之后的位置还没写，根本不会被读到。每次只算当前 token 这一行，“只看过去”由循环范围保证，起的就是 mask 的作用。",
+              },
+              {
+                q: "为什么缓存 K、V，却不缓存 Q？",
+                a: "新 token 的 q 只在这一步用一次：和缓存里 0..pos 的 k 做点积（第 296 行），再对 v 加权求和（第 316 行）。旧 token 的 q 以后再也用不到；k、v 则每一步都要被后面的 token 读，所以要存。",
+              },
+              {
+                q: "`generate()` 怎样处理 prompt？和一次性 prefill 有什么区别？",
+                a: "逐个 token 喂：pos 还在 prompt 范围内时（第 753–755 行）不采样，直接把下一个 prompt token 当作输入，一步步把 prompt 的 k、v 填进缓存。结果和一次 prefill 相同，但 prompt 的矩阵乘法没法并行做完，prompt 越长越慢。真实的推理引擎（比如下面的 nanochat）会一次性 prefill。",
+              },
+              {
+                q: "stories15M（dim 288、6 层、上下文 256、float32）启动时为 KV cache 预留了多少内存？这说明了什么代价？",
+                a: "2 × 6 层 × 256 × 288 × 4 字节 ≈ 3.4 MiB。不管 prompt 多短都按最大长度预留，层数越多、上下文越长占得越多，KV cache 随两者线性增长。按最大长度预留造成的浪费，正是 C5 的 PagedAttention 要解决的问题。",
+              },
+            ],
+          },
+          {
+            type: "代码",
+            title: "karpathy/nanochat · engine.py",
+            source: "GitHub",
+            url: "https://github.com/karpathy/nanochat/blob/master/nanochat/engine.py",
+            minutes: 30,
+            optional: true,
+            scope: "看 KVCache 类（prefill / advance / reset）和 Engine.generate 的生成循环。注意力那一步在 gpt.py 里交给 FlashAttention 的 `flash_attn_with_kvcache`，由它原地更新缓存，细节不用深究。",
+            why: "Karpathy 的完整小型 ChatGPT 实现，engine.py 就是一个极简推理引擎的雏形。",
+            selfTest: [
+              {
+                q: "KVCache.prefill(other) 是做什么用的？为什么这样设计？",
+                a: "把另一个缓存里已有的 K / V 复制进来。Engine 先用 batch = 1 对 prompt 做一次 prefill，再把这份缓存复制给 num_samples 行并行采样——prompt 只需计算一次。",
+              },
+              {
+                q: "KVCache 为什么要预先按最大长度分配张量，再用 advance() 移动位置？",
+                a: "避免每一步都拼接、重新分配张量：缓存一次分配好，每一步只往对应位置写入，再推进位置计数。这和 llama2.c 一次 calloc 好、按 pos 写入是同一个思路，只是换成了张量，并用 `cache_seqlens` 记录每一行写到了哪里。",
+              },
+            ],
+          },
         ],
-        practice: {
-          title: "给玩具 GPT 加上 KV cache 并测速",
-          minutes: 90,
-          intro: "测速不依赖模型训练得好不好，少训练几步也可以。",
-          steps: [
-            "实现 `generate_with_cache`：先对 prompt 做一次 prefill，之后每一步只输入 1 个新 token，复用缓存的 K / V。",
-            "正确性：在 greedy 解码下，与无缓存版本逐 token 输出完全一致。",
-            "测速：总长度（prompt + 生成）分别取 64、128、256，记录两种方式的总耗时，以及“每个 token 耗时随位置的变化”。",
-            "思考并写下：生成长度超过 block_size 时，有缓存的版本应该怎么处理（截断？滑动窗口？报错？），各有什么代价。",
-          ],
-        },
       },
 
       // ---------------------------------------------------------------- C3
@@ -1474,7 +1369,7 @@ window.STUDY_PLANS = [
                 a: "不能。A100（Ampere）支持 INT8，但硬件不支持 FP8；原生 FP8 需要 Hopper、Ada 或更新的架构。选量化方案前要先确认 GPU 支持。",
               },
               {
-                q: "如果把上下文从 4K 提到 32K，本周期练习 (c) 的并发数变成多少？给出至少两种缓解方法。",
+                q: "Llama 3 70B 部署在 8 张 H100 上、每个请求 4K 上下文时，KV cache 显存大约够 325 个请求并发（见本周期最后一份材料的自测）。如果把上下文提到 32K，并发数变成多少？给出至少两种缓解方法。",
                 a: "每个请求的 KV 增至 8 倍（约 10.7 GB），并发从约 325 降到约 40。缓解方法：KV cache 量化（如 FP8）、前缀缓存共享、把 KV 卸载到 CPU 内存 / SSD、用 PagedAttention 减少碎片、加卡或选 KV 头更少的模型。后面的周期会逐一学到。",
               },
             ],
@@ -1509,38 +1404,24 @@ window.STUDY_PLANS = [
             source: "Meta, 2024",
             url: "https://arxiv.org/abs/2407.21783",
             minutes: 5,
-            scope: "只查 Table 3（模型结构超参数），练习要用。",
+            scope: "只查 Table 3（模型结构超参数），下面的自测题要用。",
             why: "一手数据来源，养成从论文 / 配置文件取参数的习惯。",
             selfTest: [
               {
                 q: "从 Table 3 读出 8B、70B、405B 的层数和 KV 头数，算出它们每个 token 的 KV cache 大小（BF16，head_dim 都是 128）。",
                 a: "8B：32 层、8 个 KV 头 → 2 × 32 × 8 × 128 × 2 B = 128 KiB。70B：80 层 → 320 KiB。405B：126 层 → 504 KiB。三者 KV 头都是 8：模型大了约 50 倍，每 token 的 KV cache 只大了约 4 倍。",
               },
+              {
+                q: "把 70B（80 层、8 个 KV 头、head_dim 128、BF16）部署到 8 张 H100（每张 80 GB）上：权重占多少显存？预留 10% 给激活和框架开销后，还剩多少给 KV cache？每个请求按 4K（4096 token）上下文算，最多能并发多少个？如果不用 GQA（KV 头 = 64）呢？",
+                a: "每个 token 的 KV cache 是 2 × 80 × 8 × 128 × 2 B = 327,680 B ≈ 320 KiB。权重 ≈ 70B × 2 B = 140 GB；总显存 640 GB × 90% = 576 GB，留给 KV ≈ 436 GB。每个请求 4096 × 327,680 B ≈ 1.34 GB，436 / 1.34 ≈ 325 个并发，这是理论上限，实际还受调度和碎片影响。不用 GQA 时 KV 头变成 8 倍，每个请求 ≈ 10.7 GB，只剩约 40 个并发。",
+              },
+              {
+                q: "同样的部署，batch = 1 时 decode 每个 token 的理论最低延迟是多少？batch 增大到多少时，decode 会从带宽受限变成计算受限？（H100 SXM 带宽约 3.35 TB/s，BF16 稠密算力约 989 TFLOPS）",
+                a: "每一步都要读一遍 140 GB 权重，8 卡总带宽 ≈ 26.8 TB/s，140 / 26,800 s ≈ 5.2 ms / token，约每秒 190 个 token 的上限，实际还要加上 KV 读取、卡间通信和 kernel 开销。每一步的计算量 ≈ 2 × 参数量 × batch（FLOPs），读取量 ≈ 2 × 参数量（字节），所以 arithmetic intensity ≈ batch。H100 的算力 / 带宽比 ≈ 989 / 3.35 ≈ 295，batch 约 300 时转为计算受限。实践中通常更早被 KV 显存或延迟 SLO 卡住。",
+              },
             ],
           },
         ],
-        practice: {
-          title: "估算练习：用 8×H100 部署 Llama 3 70B",
-          minutes: 60,
-          intro:
-            "已知：Llama 3 70B 为 80 层、hidden 8192、64 个 query 头、8 个 KV 头（GQA）、head_dim 128，权重 BF16。H100 SXM：80 GB 显存，带宽约 3.35 TB/s，BF16 稠密算力约 989 TFLOPS。先自己算，再展开参考答案对照。",
-          steps: [
-            "(a) 每个 token 的 KV cache 占多少字节？",
-            "(b) 8 卡张量并行时，权重占多少显存？预留 10% 给激活和框架开销后，还剩多少给 KV cache？",
-            "(c) 每个请求按 4K（4096 token）上下文算，最多能同时服务多少请求？",
-            "(d) 如果模型不用 GQA（KV 头 = 64），(c) 的答案变成多少？",
-            "(e) batch = 1 时，decode 每个 token 的理论最低延迟是多少？（只考虑读权重）",
-            "(f) 增大 batch 时，大约在多大的 batch 下，decode 会从带宽受限变成计算受限？",
-          ],
-          answer: [
-            "(a) 2 × 80 × 8 × 128 × 2 B = 327,680 B ≈ 320 KiB / token。",
-            "(b) 权重 ≈ 70B × 2 B = 140 GB；总显存 640 GB × 90% = 576 GB；留给 KV ≈ 576 − 140 = 436 GB。",
-            "(c) 每个请求 4096 × 327,680 B ≈ 1.34 GB → 436 / 1.34 ≈ 325 个并发（理论上限，实际还受调度和碎片影响）。",
-            "(d) KV 头变为 8 倍 → 每个请求 ≈ 10.7 GB → 只剩约 40 个并发。",
-            "(e) 每一步都要读一遍 140 GB 权重；8 卡总带宽 ≈ 26.8 TB/s → 140 / 26,800 s ≈ 5.2 ms / token（约 190 token/s 上限）。实际还要加上 KV 读取、卡间通信和 kernel 开销。",
-            "(f) 每一步计算量 ≈ 2 × 参数量 × batch（FLOPs），读取量 ≈ 2 × 参数量（字节）→ arithmetic intensity ≈ batch。H100 的算力 / 带宽比 ≈ 989 / 3.35 ≈ 295 → batch 约 300 时转为计算受限。实践中通常更早被 KV 显存或延迟 SLO 卡住。",
-          ],
-        },
       },
 
       // ---------------------------------------------------------------- C4–C9
@@ -1556,7 +1437,6 @@ window.STUDY_PLANS = [
           "chunked prefill：长 prompt 如何不阻塞 decode",
           "LLM Inference Handbook 对应章节",
         ],
-        deliverable: "用 Python 写一个 continuous batching 调度模拟器（用假模型代替真模型）。",
         coding: {
           title: "In-Memory Database（4 级递进）",
           folder: "problems/p1-in-memory-db",
@@ -1576,7 +1456,6 @@ window.STUDY_PLANS = [
           "显存碎片：内部碎片与外部碎片",
           "请求抢占：swap 与 recompute",
         ],
-        deliverable: "给 C4 的模拟器加上分页 KV 分配器和抢占机制。",
         coding: {
           title: "LLM Request Scheduler（4 级递进）",
           folder: "problems/p2-llm-request-scheduler",
@@ -1596,7 +1475,6 @@ window.STUDY_PLANS = [
           "API 层的 prompt caching（Anthropic / OpenAI）",
           "cache-aware 路由",
         ],
-        deliverable: "给模拟器加上前缀缓存，统计命中率。",
       },
       {
         id: "c7",
@@ -1609,7 +1487,6 @@ window.STUDY_PLANS = [
           "测 TTFT / TPOT / 吞吐随并发的变化",
           "开关 prefix cache、chunked prefill 做对比",
         ],
-        deliverable: "一页压测报告 + 曲线图。",
       },
       {
         id: "c8",
@@ -1622,7 +1499,6 @@ window.STUDY_PLANS = [
           "speculative decoding",
           "FlashAttention",
         ],
-        deliverable: "一张 trade-off 速查表。",
       },
       {
         id: "c9",
@@ -1635,7 +1511,6 @@ window.STUDY_PLANS = [
           "PD 分离：DistServe、Mooncake",
           "DeepSeek 推理系统概述",
         ],
-        deliverable: "画出 PD 分离架构图，讲清楚什么时候值得做、什么时候不划算。",
       },
 
       // ---------------------------------------------------------------- C10–C13
@@ -1650,7 +1525,6 @@ window.STUDY_PLANS = [
           "GPU 扩缩容、冷启动与权重加载",
           "多模型、多 LoRA 部署",
         ],
-        deliverable: "一份推理平台架构设计文档。",
       },
       {
         id: "c11",
@@ -1663,7 +1537,6 @@ window.STUDY_PLANS = [
           "GPU 故障处理",
           "SLO 与监控指标：TTFT、TPOT、队列深度、KV 利用率",
         ],
-        deliverable: "为 C10 的设计补上 SLO 和告警方案。",
       },
       {
         id: "c12",
@@ -1676,7 +1549,6 @@ window.STUDY_PLANS = [
           "按 token 限流",
           "多副本路由",
         ],
-        deliverable: "能跑通的 v1。",
       },
       {
         id: "c13",
@@ -1689,7 +1561,6 @@ window.STUDY_PLANS = [
           "用 eval 对比量化前后的输出质量",
           "开始找内推（面试流程通常要好几周）",
         ],
-        deliverable: "GitHub 仓库，README 里附压测数据。",
       },
 
       // ---------------------------------------------------------------- C14–C20
@@ -1700,7 +1571,6 @@ window.STUDY_PLANS = [
         ready: false,
         goal: "适应“逐步加需求”的编码面试形式。",
         outline: ["KV + TTL", "限流器", "银行系统", "每题限时 90 分钟"],
-        deliverable: "3 道题完整通过全部测试。",
       },
       {
         id: "c15",
@@ -1709,7 +1579,6 @@ window.STUDY_PLANS = [
         ready: false,
         goal: "补齐并发题，并对前面刷过的算法题做一次限时复盘（Google DeepMind / Meta 会考算法题）。",
         outline: ["并发爬虫", "事件聚合", "算法题限时复盘：重做前面卡住过的题，每题 25 分钟"],
-        deliverable: "并发题 2 道 + 错题限时重做。",
       },
       {
         id: "c16",
@@ -1718,7 +1587,6 @@ window.STUDY_PLANS = [
         ready: false,
         goal: "用前面学到的知识回答 AI 公司特有的系统设计题。",
         outline: ["LLM 推理 API", "多租户按 token 限流与计费", "GPU 调度"],
-        deliverable: "每题 45 分钟口述并录音复盘。",
       },
       {
         id: "c17",
@@ -1727,7 +1595,6 @@ window.STUDY_PLANS = [
         ready: false,
         goal: "巩固常规后端系统设计题，这是你的强项，重点在表达。",
         outline: ["webhook", "job queue / DLQ", "分布式缓存", "RAG 服务"],
-        deliverable: "每题 45 分钟口述并录音复盘。",
       },
       {
         id: "c18",
@@ -1739,7 +1606,6 @@ window.STUDY_PLANS = [
           "30 个常见追问：batch 越大越好吗？长上下文怎么办？PD 分离何时不划算？……",
           "作品项目的讲述结构",
         ],
-        deliverable: "30 个问题的口头答案。",
       },
       {
         id: "c19",
@@ -1752,7 +1618,6 @@ window.STUDY_PLANS = [
           "6–8 个经历故事",
           "简历改写为“分布式系统 → 推理平台”主线",
         ],
-        deliverable: "简历 + 故事稿。",
       },
       {
         id: "c20",
@@ -1761,7 +1626,6 @@ window.STUDY_PLANS = [
         ready: false,
         goal: "实战检验，正式投递。",
         outline: ["mock 面试", "找内推", "投出第一批申请"],
-        deliverable: "投出申请。",
       },
 
       // ---------------------------------------------------------------- A1
@@ -1803,7 +1667,7 @@ window.STUDY_PLANS = [
             source: "Andrej Karpathy",
             url: "https://www.youtube.com/watch?v=q8SA3rM6ckI",
             minutes: 120,
-            scope: "视频约 1 小时 55 分钟，配合下面“动手产出”里的练习一起做：先自己写，卡住了再放视频看答案。",
+            scope: "视频约 1 小时 55 分钟，配合下面的“练习”一起做：先自己写，卡住了再放视频看答案。",
             why: "P1 的 micrograd 是标量版的 autograd，这一集是张量版：同样的链式法则，只是每个节点变成了一整个矩阵。做完就能看懂 PyTorch 每个运算的 backward 在算什么。",
             selfTest: [
               {

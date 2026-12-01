@@ -59,7 +59,7 @@ test("plans have unique cycles, material-level questions and valid algorithm set
         }
       } else if (cycle.ready) {
         assert.ok(cycle.materials.length > 0, label);
-        assert.ok(cycle.practice.steps.length > 0, label);
+        assert.ok(cycle.practice === undefined || (cycle.appendix && cycle.practice.steps.length > 0), `${label}: only appendix exercises have a practice section`);
         for (const material of cycle.materials) {
           assert.ok(material.title && material.source && material.scope && material.why, label);
           assert.ok(material.minutes > 0, label);

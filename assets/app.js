@@ -353,7 +353,7 @@
 
   function practiceSection(p) {
     return (
-      '<section class="section"><h2>🛠 动手产出<span class="section-meta">' + formatMinutes(p.minutes) + "</span></h2>" +
+      '<section class="section"><h2>✍️ 练习<span class="section-meta">' + formatMinutes(p.minutes) + "</span></h2>" +
       '<div class="card"><h3>' + esc(p.title) + "</h3>" +
       (p.intro ? '<p class="muted">' + fmt(p.intro) + "</p>" : "") +
       '<ul class="steps">' + p.steps.map((s) => "<li>" + fmt(s) + "</li>").join("") + "</ul>" +
@@ -370,7 +370,6 @@
       '<div class="notice">本周期的学习材料和自测题还在准备中：等你确认 C1–C3 的材料质量后再补齐。下面是本周期的大纲。</div>' +
       '<section class="section"><h2>🧭 本周期大纲</h2><div class="card">' +
       '<ul class="steps">' + (cycle.outline || []).map((s) => "<li>" + fmt(s) + "</li>").join("") + "</ul>" +
-      (cycle.deliverable ? '<p class="deliverable"><strong>产出：</strong>' + fmt(cycle.deliverable) + "</p>" : "") +
       "</div></section>"
     );
   }
