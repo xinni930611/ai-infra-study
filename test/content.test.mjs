@@ -104,7 +104,7 @@ test("the existing curriculum is included in order", () => {
   const main = ["p1", "p2", "p3", ...Array.from({ length: 20 }, (_, i) => `c${i + 1}`)];
   assert.deepEqual(Array.from(plan.cycles, (cycle) => cycle.id), [...main, "a1", "a2", "a3", "a4", "a5"]);
   assert.deepEqual(Array.from(plan.cycles.filter((cycle) => cycle.appendix), (cycle) => cycle.id), ["a1", "a2", "a3", "a4", "a5"]);
-  assert.equal(plan.cycles.filter((cycle) => cycle.ready && !cycle.appendix).length, 6);
+  assert.equal(plan.cycles.filter((cycle) => cycle.ready && !cycle.appendix).length, 12);
   assert.equal(Object.values(plan.algorithms).flat().length, 69);
 });
 

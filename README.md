@@ -42,12 +42,12 @@ change your execution policy. `node server.mjs` also starts the website directly
 ### What is included
 
 - The existing 23-cycle plan: P1-P3 ML primers followed by C1-C20.
-- Full materials and per-material self-tests for P1-P3 and C1-C3. Required
+- Full materials and per-material self-tests for P1-P3 and C1-C9. Required
   materials are videos wherever a comparable video exists, linked with start
   timestamps when only part of a lecture is needed. Equivalent articles, book
   chapters and papers are usually kept as optional readings and do not count
   toward the estimated study time.
-- Outlines for C4-C20, explicitly labeled as not yet fully prepared.
+- Outlines for C10-C20, explicitly labeled as not yet fully prepared.
 - An optional appendix: A1, tensor-level backpropagation by hand (makemore
   Part 3 and Part 4); A2, a math refresher on calculus, linear algebra,
   softmax and cross-entropy, and probability, using 3Blue1Brown, StatQuest

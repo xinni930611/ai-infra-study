@@ -367,7 +367,7 @@
 
   function outlineSections(cycle) {
     return (
-      '<div class="notice">本周期的学习材料和自测题还在准备中：等你确认 C1–C3 的材料质量后再补齐。下面是本周期的大纲。</div>' +
+      '<div class="notice">本周期的学习材料和自测题还在准备中，下面是本周期的大纲。</div>' +
       '<section class="section"><h2>🧭 本周期大纲</h2><div class="card">' +
       '<ul class="steps">' + (cycle.outline || []).map((s) => "<li>" + fmt(s) + "</li>").join("") + "</ul>" +
       "</div></section>"

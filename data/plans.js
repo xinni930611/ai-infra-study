@@ -1429,13 +1429,260 @@ window.STUDY_PLANS = [
         id: "c4",
         phase: "engine",
         title: "批处理与调度",
-        ready: false,
+        ready: true,
         goal: "理解推理引擎如何把多个请求组成 batch，以及 continuous batching 为什么是现代推理引擎的标配。",
-        outline: [
-          "Orca 论文：iteration-level scheduling",
-          "static / dynamic / continuous batching 的区别",
-          "chunked prefill：长 prompt 如何不阻塞 decode",
-          "LLM Inference Handbook 对应章节",
+        materials: [
+          {
+            type: "视频",
+            title: "Stanford CS336 Spring 2025 · Lecture 10: Inference",
+            source: "Stanford CS336 · Percy Liang",
+            url: "https://www.youtube.com/watch?v=fcgPYo3OtV0&t=4650s",
+            minutes: 3,
+            scope: "只看 1:17:30 到 1:19:33，约 2 分钟。这一段回答了 C3 看过的 36:44 处那位同学的问题：多个用户的请求到达和结束的时间都不同，怎么放在一起 batch。讲了两个点：每生成一步就把控制权交回 scheduler，让新请求随时加入；以及 selective batching。1:19:33 以后讲 PagedAttention，留到 C5。链接会从 1:17:30 开始播放。",
+            why: "C3 看过这一课的前 44 分钟。这 2 分钟由同一位老师把本周期要解决的问题和两个关键词先摆出来，后面 Orca 的演讲和论文就是这两个点的原始出处。",
+            selfTest: [
+              {
+                q: "为什么说线上推理的 batch 比训练难做？",
+                a: "训练拿到的是一整块整齐的 token，可以全速推过 GPU。线上请求到达的时间不同，结束的时间不同，长度也不同，有的还有共享前缀，非常不整齐。",
+              },
+              {
+                q: "课上用“火车不等人”形容的调度方式是什么？worker 和 scheduler 要怎样配合？",
+                a: "不等凑齐一批再出发，新请求来了就放进正在跑的 batch。为此 worker 每生成一个 token 就把控制权交回 scheduler，scheduler 把新到的请求塞进去再继续，GPU 不会空等请求。",
+              },
+              {
+                q: "每个请求长度不同，为什么还能放进一个 batch？selective batching 怎么做？",
+                a: "batching 要求维度一致，而每个请求长度不同。selective batching 把计算拆开：attention 每个请求单独处理；占计算大头的 MLP 里各请求互不影响，可以把不同长度的张量展平拼在一起，沿 batch 维度一起算。",
+              },
+            ],
+          },
+          {
+            type: "视频",
+            title: "OSDI '22 - Orca: A Distributed Serving System for Transformer-Based Generative Models",
+            source: "USENIX OSDI '22 · Gyeong-In Yu 等（首尔大学、FriendliAI）",
+            url: "https://www.youtube.com/watch?v=Ob9PPLxETYU",
+            minutes: 20,
+            scope: "全片约 16 分钟。0:00–4:30 回顾生成过程，其中 initiation phase 和 increment phase 就是 prefill 和 decode，已学过，可以倍速。4:32–6:56 讲按请求调度的两个问题。6:59–8:47 讲 iteration-level scheduling，用 X1 到 X5 一步步演示，建议暂停看图。8:50–11:31 讲为什么不同阶段、不同长度的请求没法直接 batch，以及 selective batching。11:35–13:10 是分布式执行引擎，属于 C9 的并行话题，略看。13:14–16:10 是实验和总结。",
+            why: "continuous batching 的出处。原作者用一个 X1–X5 的例子讲清 iteration-level scheduling 和 selective batching，是本周期 continuous batching 部分的主讲。vLLM、TensorRT-LLM 等引擎都沿用了这个思路。",
+            selfTest: [
+              {
+                q: "传统的 serving 系统（如 Triton 加 FasterTransformer）按请求调度，演讲指出了哪两个问题？根源是什么？",
+                a: "一是先结束的请求（X2）不能立刻返回，要等整批跑完，延迟白白变长。二是 batch 开始后才到的请求（X3）只能等这批结束，哪怕引擎还有空位。根源是 serving 系统和执行引擎只在一批开始和结束时才交互。",
+              },
+              {
+                q: "iteration-level scheduling 的一轮循环是什么样的？",
+                a: "scheduler 从 request pool 里选出这一轮要跑的请求，最多 max batch size 个，按先来先服务选。引擎只跑一个 iteration，每个请求生成一个 token，然后返回结果。结束的请求立刻回给客户端，新请求下一轮就有机会被选中。",
+              },
+              {
+                q: "为什么 X1、X3、X4 放在一起没法按传统方式 batch？selective batching 怎么解决？",
+                a: "传统 batching 要求请求处于同一阶段、长度相同。X3 还在 initiation 阶段，输入是 3 × H；X1 在 increment 阶段，只有 1 × H，形状不同拼不起来，attention 还要读各自长度不同的 K/V。selective batching 把所有请求的 token 拼成一个 (ΣLᵢ) × H 的张量，LayerNorm、Linear 这类不需要区分请求的操作直接一起算；到 attention 前拆开，每个请求单独算，再合并回去。",
+              },
+              {
+                q: "演讲报告的主要结果是什么？为什么延迟要按输出长度归一化？",
+                a: "在相同的中位延迟目标下，Orca 服务 GPT-3 175B 的吞吐是基线的 36.9 倍，模型越大收益越大。基线是 FasterTransformer 加一个模仿 Triton 的调度器。每个请求生成的 token 数不同，处理时间大致和输出长度成正比，所以用每个 token 多少毫秒来比。",
+              },
+            ],
+          },
+          {
+            type: "论文",
+            title: "Orca: A Distributed Serving System for Transformer-Based Generative Models",
+            source: "Gyeong-In Yu 等 · OSDI '22",
+            url: "https://www.usenix.org/system/files/osdi22-yu.pdf",
+            minutes: 35,
+            optional: true,
+            scope: "大纲点名的论文，只精读两部分：§3 Challenges and Proposed Solutions（C1、S1、C2、S2 四小节，配 Figure 3–5），以及 §4.2 Scheduling Algorithm（含 Algorithm 1）。§1 引言快速扫一遍，最后几段概括了全文。§2 前半讲 GPT 的推理过程，已学过，跳过；后半 ML inference serving systems 讲 Triton 和执行引擎的分工，可以读。§4.1 分布式架构和 pipeline 并行留到 C9，§5、§6 跳过。",
+            why: "演讲 16 分钟讲不到的细节都在这里：三种没法 batch 的情况，为什么不 batch attention 几乎不吃亏，以及 scheduler 怎样用 max batch size 和预留 KV 显存来选请求。最后这一点正好引出 C5 的 PagedAttention。",
+            selfTest: [
+              {
+                q: "为什么“先结束、后加入”的问题在训练里不存在，在生成式推理里却很严重？",
+                a: "训练用 teacher forcing，一个 iteration 就处理完整批数据。生成要跑很多个 iteration，每个请求需要的数量不同。按请求调度时，引擎要一直带着已经结束的请求空算（Figure 3 里的“-”），结束的请求不能提前返回，新请求也要等整批结束。",
+              },
+              {
+                q: "论文列出了哪三种情况，两个请求的下一个 iteration 没法按传统方式 batch？为什么 batch 越大问题越严重？",
+                a: "两个请求都在 initiation 阶段，但输入 token 数不同；都在 increment 阶段，但处理的 token 位置不同，K/V 长度不同；一个在 initiation，一个在 increment。传统 batching 要求每个请求的操作和输入形状完全一致，得碰巧有这样的请求同时出现。batch 越大，凑齐的概率按指数下降，实际上用不了大 batch。",
+              },
+              {
+                q: "不 batch attention，为什么对效率影响很小？",
+                a: "attention 这一步没有模型参数。batching 的主要好处是一次读进来的权重给多个请求复用，减少显存读取；attention 读的是每个请求自己的 K/V，没有可以共享的部分。这和 C3 学过的“加大 batch 帮得了 MLP、帮不了 attention”是同一个道理。",
+              },
+              {
+                q: "Orca 的 scheduler 每个 iteration 怎样选请求？它考虑了哪两个限制？",
+                a: "按到达时间先来先服务，保证先到的请求跑过的 iteration 不少于后到的。限制一是 max batch size：batch 越大吞吐越高，延迟也越高，而且收益递减，由运维按延迟预算来调。限制二是显存：请求第一次被调度时，按它的 max_tokens 一次性预留存 K/V 的 slot，预留不下就先不收，这样已经在跑的请求不会因为 K/V 没地方放而卡死。",
+              },
+              {
+                q: "按 max_tokens 一次性预留 K/V 空间，代价是什么？",
+                a: "这是根据论文设计做的推论：多数请求用不满 max_tokens，提前结束时，预留了却没用上的空间就浪费了，同样的显存能同时跑的请求变少，batch 做不大。选读的 Anyscale 文章把这种做法叫 ahead-of-time allocation。C5 的 PagedAttention 改成按需分配来解决它。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "Static, dynamic and continuous batching",
+            source: "LLM Inference Handbook",
+            url: "https://handbook.modular.com/inference-optimization/static-dynamic-continuous-batching/",
+            minutes: 20,
+            scope: "大纲里的 Handbook 对应章节，读全文。先在顶部的 Batching Strategy Simulator 里切换 Static、Dynamic、Continuous 三种策略，对照下方的表格。然后读 Static、Dynamic、Continuous 三节。Chunked prefill 一节先读一遍，玩一下里面的 Chunked Prefill Scheduler，下一项 Sarathi-Serve 的演讲会讲透。最后的 FAQ 讲 padding 和 ragged tensor，对照 Orca 的展平做法读。",
+            why: "三种 batching 的对比这一页讲得最完整，尤其是两个演讲都没讲的 dynamic batching。和 C3 用的是同一本 Handbook。",
+            selfTest: [
+              {
+                q: "static、dynamic、continuous batching 分别在什么时候开始处理？短请求要不要等最慢的那个？两批之间 GPU 会不会空闲？",
+                a: "static：凑满固定数量才开始，短请求要等最慢的那个，两批之间 GPU 空闲。dynamic：凑满或时间窗口到了就开始，同样要等这批里最慢的，两批之间也空闲。continuous：有空位时请求一到就加入，跑完的立刻返回，GPU 不空等。页面表格里三者的延迟依次是高、中、低，吞吐是低到中、中、高。",
+              },
+              {
+                q: "dynamic batching 解决了 static batching 的什么问题，又留下了什么问题？",
+                a: "它像公交车，到点或坐满就发车，早到的请求不会被后来的请求无限期拖着。但发车时 batch 可能没坐满，GPU 利用率不一定最高；而且这批里最长的请求仍然决定整批什么时候结束，短请求还是要白等。",
+              },
+              {
+                q: "chunked prefill 会改变计算结果吗？chunk 太大、太小各有什么问题？",
+                a: "不会。每一块都把 K/V 写进 KV cache，后面的块通过 KV cache 看到前面所有 token，和一次算完在数学上等价；第一个 token 要等最后一块算完才出来。chunk 小，decode 能更频繁地插进来，ITL 的尖峰更少；chunk 大，新 prompt 算得更有效率，TTFT 通常更好；chunk 太小会降低 GPU 利用率，后面的块还要反复读前面块的 KV cache。",
+              },
+              {
+                q: "一个 batch 里长度是 [1024, 1000, 50, 20]，padding 和 ragged tensor 各怎么处理？",
+                a: "padding 把短序列补到 1024，张量是规整的矩形，方便 GPU kernel，但 50 和 20 的请求带着大量无用位置，浪费算力和显存。ragged tensor 只存真实 token，再另外记每个序列的长度、偏移或 KV block 位置等元数据，不用补齐。Orca 把各请求的 token 展平成 (ΣLᵢ) × H 就是这个思路。",
+              },
+              {
+                q: "各框架里 continuous batching 叫什么？chunk 大小在 vLLM 和 SGLang 里用什么参数调？",
+                a: "vLLM、SGLang、MAX 都支持；TensorRT-LLM 叫 in-flight batching，LMDeploy 叫 persistent batching。chunk 大小一般用每批的 token 预算来表达：vLLM 用 `--max-num-batched-tokens` 限制一个 iteration 最多发出多少 token，SGLang 用 `--chunked-prefill-size`，设为 -1 表示关闭。",
+              },
+            ],
+          },
+          {
+            type: "视频",
+            title: "OSDI '24 - Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve",
+            source: "USENIX OSDI '24 · Amey Agrawal、Nitin Kedia 等（Georgia Tech、Microsoft Research India）",
+            url: "https://www.youtube.com/watch?v=S8rq3pYboZY",
+            minutes: 20,
+            scope: "全片约 15.5 分钟。1:23–2:58 是演示：Llama 3 70B 跑在 H100 DGX 上，后台加了负载后，vLLM 的输出不时停顿。3:43–7:19 讲 prefill 和 decode 的差别、decode 为什么要靠 batch，以及新请求到来时先跑 prefill 还是先跑 decode 的两难。7:19–8:49 讲像 Orca 那样把 prefill 和 decode 混进一个 batch 也不够。8:49–10:30 用 arithmetic intensity 说明 decode batch 里有空闲的算力。10:33–11:41 是核心：chunked prefill 加 stall-free batching。11:41–12:48 是并排对比的演示。12:53 以后讲 TTFT、TBT、capacity 三个指标和结果。注意演讲里的 vLLM 是 2024 年 V0 的默认调度，现在的 V1 已经默认开启 chunked prefill，见后面的 vLLM 文档。",
+            why: "chunked prefill 的原作者讲 chunked prefill，演示直观，是本周期 chunked prefill 部分的主讲。它接着 Orca 往下讲：continuous batching 提高了吞吐，但 prefill 会卡住 decode。",
+            selfTest: [
+              {
+                q: "为什么 decode 要靠大 batch，prefill 却不需要？",
+                a: "prefill 把 prompt 的所有 token 一起算，并行度高，本身就能用满 GPU。decode 每个请求每步只算一个 token，GPU 利用率很低。把多个请求的 decode 放进一个 batch，效率几乎随 batch size 线性增长，这是 LLM serving 吞吐提升的主要来源。",
+              },
+              {
+                q: "什么是 generation stall？prefill-prioritizing 和 decode-prioritizing 两种调度各有什么问题？分别是谁在用？",
+                a: "正在 decode 的请求被插进来的 prefill 卡住，输出停顿，就是 generation stall。prefill-prioritizing 先跑新请求的 prefill，让之后 decode 的 batch 更大，吞吐高，但正在 decode 的请求被拖慢，演讲里的 vLLM 就是这样。decode-prioritizing 先把手上的 decode 跑完再收新请求，没有停顿，但 batch 越跑越小，吞吐低，FasterTransformer 是这样。",
+              },
+              {
+                q: "Orca 允许 prefill 和 decode 混在一个 batch 里，为什么还是解决不了延迟问题？",
+                a: "混合 batch 的耗时主要由里面那个长 prefill 决定。演讲里的数据：batch size 为 64 的 decode batch 加进一个 prefill，延迟上升 5 倍，照样超出延迟 SLO。",
+              },
+              {
+                q: "chunked prefill 为什么能“几乎免费”地算 prefill？chunk 大小怎么选？",
+                a: "decode batch 受带宽限制，耗时主要花在从显存读权重上，在变成算力受限之前，和 batch 里的 token 数基本无关。所以把长 prefill 切成小块，每块刚好补满 decode batch 的空闲算力，和正在进行的 decode 一起算。这样每一步的耗时和纯 decode 差不多，decode 不再被卡住。延迟要求宽松时用大 chunk，严格时用小 chunk。",
+              },
+              {
+                q: "演讲用哪三个指标评估？capacity 是什么意思？",
+                a: "TTFT（从发请求到第一个 token）、TBT（相邻两个 token 的间隔）和 capacity。capacity 是在满足 TTFT、TBT 约束的前提下，系统能承受的最大 QPS，越高服务成本越低。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "Optimization and Tuning（vLLM 官方文档，只读 Chunked Prefill 一节）",
+            source: "vLLM Docs",
+            url: "https://docs.vllm.ai/en/stable/configuration/optimization/",
+            minutes: 10,
+            scope: "只读 Chunked Prefill 和 Performance Tuning with Chunked Prefill 两小节，约 5 分钟，讲的是 vLLM V1 现在的默认行为。同页的 Preemption 留到 C5，Parallelism Strategies 留到 C9。读完到同一文档的 Engine Arguments 页查 `--max-num-batched-tokens`、`--max-num-seqs`、`--long-prefill-token-threshold` 三个参数的说明。前两个上限的默认值随 GPU 不同：按 2026 年 12 月的源码（`get_batch_defaults`），H100、H200 上 `vllm serve` 默认 8192 个 token、1024 个序列，A100 和显存较小的卡是 2048 和 256，以后的版本可能会变。C7 动手时会实际调这两个参数。",
+            why: "两篇论文讲的是 2022 年和 2024 年的系统，这一节说明今天的 vLLM 实际怎么做：默认开启 chunked prefill，先排 decode，再用剩下的 token 预算排 prefill，思路和 Sarathi-Serve 一致，文档末尾也引用了 SARATHI 论文。",
+            selfTest: [
+              {
+                q: "vLLM V1 默认开启 chunked prefill 吗？开启后每个 iteration 的 batch 怎么组？",
+                a: "默认开启，只要模型支持。调度先放进所有正在 decode 的请求，`max_num_batched_tokens` 的预算还有剩余时再排等待中的 prefill，放不下的 prefill 自动切块。这样 decode 优先，ITL 更好；同一个 batch 里既有算力受限的 prefill 又有带宽受限的 decode，GPU 利用率也更高。",
+              },
+              {
+                q: "`max_num_batched_tokens` 调大或调小分别有什么影响？",
+                a: "调小（如 2048）时每步里的 prefill 少，decode 被拖慢得少，ITL 更好。调大时每步能算更多 prefill token，TTFT 更好；文档建议追求吞吐时设到 8192 以上，尤其是大 GPU 上的小模型。设成和 `max_model_len` 一样大，就基本回到 V0 的默认调度，只是仍然优先 decode。",
+              },
+              {
+                q: "假设一步里有 3 个请求在 decode，这时来了一个 3000 token 的 prompt，`max_num_batched_tokens` 为 2048。按文档描述的策略，这一步和下一步怎么排？新请求的第一个 token 什么时候出来？",
+                a: "这是按文档策略做的推算。这一步先放 3 个 decode，各 1 个 token，剩下的 2045 个 token 预算给新 prompt 的第一块。下一步仍然先放 3 个 decode，再算剩下的 955 个 prompt token。prompt 全部算完的那一步才产生第一个 token，所以 TTFT 会比不切块时长一些，换来的是老请求每一步都照常出 token。",
+              },
+              {
+                q: "`--max-num-seqs` 和 `--max-num-batched-tokens` 分别限制什么？各对应前面哪份材料里的概念？",
+                a: "`--max-num-seqs` 限制一个 iteration 最多处理多少个序列，相当于 Orca 的 max batch size；`--max-num-batched-tokens` 限制一个 iteration 最多处理多少个 token，相当于 Sarathi-Serve 的 token budget。前者管同时跑多少个请求，后者管每一步的计算量，也就间接决定了每一步的延迟。",
+              },
+            ],
+          },
+          {
+            type: "论文",
+            title: "Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve",
+            source: "Amey Agrawal 等 · OSDI '24",
+            url: "https://arxiv.org/abs/2403.02310",
+            minutes: 45,
+            optional: true,
+            scope: "想看细节时读。最值得读的是三段伪代码：§2.5 的 Algorithm 1（request-level batching）和 Algorithm 2（当时 vLLM 的 iteration-level batching），以及 §4.2 的 Algorithm 3（stall-free batching），三者对照就是本周期的主线。另外读 §3.1（prefill 和 decode 的成本分析，Figure 3–6）、§3.2（generation stall，Figure 7）、§4.1–§4.3（chunked prefill、stall-free batching、怎样定 token budget）。§3.3 和 §5.3 讲 pipeline 并行的气泡，留到 C9；§5 其余的实验看图即可。",
+            why: "演讲的完整版。三个算法对照着读，比文字解释更清楚；§3.1 给出了 decode 为什么要大 batch 的实测数据。",
+            selfTest: [
+              {
+                q: "Figure 3 和 Figure 4 用 Mistral-7B 在单张 A100 上测出了哪些结论？",
+                a: "decode 的吞吐随 batch size 大致线性增长，prefill 的吞吐在 batch 为 1 时就基本饱和。线性层占了运行时间的大头，即使序列很长也超过 80%。decode 的 arithmetic intensity 低，1 个 decode token 的线性层开销和 128 个 prefill token 差不多。",
+              },
+              {
+                q: "A100 上的线性层理论上多少个 token 就进入算力受限？实测呢？这对塞 prefill chunk 意味着什么？",
+                a: "论文脚注说理论上约 200 个 token，实测在较高的张量并行度下要到约 500–600 个 token，因为有固定开销。在这之前，batch 里多加 token 几乎不增加耗时，这部分空闲算力就是 chunked prefill 能“免费”利用的。",
+              },
+              {
+                q: "Algorithm 3 每一轮按什么顺序填 batch？",
+                a: "先放所有正在 decode 的请求，每个 1 个 token；再放已经开始但还没算完的 prefill 的下一块；最后在剩余的 token budget 里接纳新请求，每个新请求按剩余预算切出一块。执行这个混合 batch 后，过滤掉已结束的请求，进入下一轮。",
+              },
+              {
+                q: "token budget 设得太小有什么代价？",
+                a: "一是 GPU 利用率下降，kernel launch 等固定开销占比变大。二是每一块都要重新读前面所有块的 KV cache：切成 N 块时，第一块的 KV 要被读 N − 1 次。三是 tile quantization：chunk 取 257 时，prefill 时间可能比取 256 多 32%。论文用模拟器 Vidur 为具体的部署选 token budget。",
+              },
+              {
+                q: "不切块、直接把整个 prefill 和 decode 混在一起，TBT 会差多少？Sarathi-Serve 相比 vLLM 的收益有多大？",
+                a: "按 §4.2，朴素的混合 batch 会让 TBT 最多比纯 decode batch 高 28.3 倍。容量方面，Mistral-7B 在单张 A100 上是 vLLM 的 2.6 倍，Yi-34B 在两张 A100 上最多 3.7 倍；Falcon-180B 用 pipeline 并行时，端到端容量最多提高 5.6 倍。",
+              },
+            ],
+          },
+          {
+            type: "文章",
+            title: "vLLM V1: A Major Upgrade to vLLM's Core Architecture",
+            source: "vLLM Team · 2025",
+            url: "https://vllm.ai/blog/2025-01-27-v1-alpha-release",
+            minutes: 5,
+            optional: true,
+            scope: "只读第 2 节 Simple & Flexible Scheduler，一段话加一张图。其余各节和本周期关系不大，其中前缀缓存留到 C6，张量并行留到 C9。",
+            why: "vLLM 官方说明 V1 调度器的设计：不再区分 prefill 和 decode，每一步只决定给每个请求算多少个 token。理解了这一点，chunked prefill、前缀缓存、投机解码都能放进同一个调度框架。",
+            selfTest: [
+              {
+                q: "V1 调度器每一步的决策长什么样？为什么说它不再区分 prefill 和 decode？",
+                a: "就是一个字典 `{request_id: num_tokens}`，表示这一步给每个请求处理多少个 token。prompt 里的 token 和模型生成的 token 被同样对待，只是数量不同。文中说这个表示足以支持 chunked prefill、前缀缓存和投机解码。",
+              },
+              {
+                q: "在这个框架下，chunked prefill 是怎么实现的？",
+                a: "每一步有一个固定的 token 预算，scheduler 动态决定分给每个请求多少个 token。长 prompt 这一步只分到一部分，剩下的下一步接着算，自然就是 chunked prefill，不需要单独的机制。",
+              },
+            ],
+          },
+          {
+            type: "文章",
+            title: "How continuous batching enables 23x throughput in LLM inference while reducing p50 latency",
+            source: "Anyscale · Cade Daniel 等 · 2023",
+            url: "https://www.anyscale.com/blog/continuous-batching-llm-inference",
+            minutes: 20,
+            optional: true,
+            scope: "业内引用最多的 continuous batching 科普文。概念部分和 Handbook 重复，可以略读；重点看 The basics of LLM inference 第 3 点的显存估算、Continuous batching 一节末尾关于术语的 Note，以及 Benchmarking results: Throughput 一节。PagedAttention and vLLM 一节留到 C5。注意文中说 prefill 和生成每个 token 的时间差不多，这只是对短 prompt 的粗略说法，长 prompt 不成立，Sarathi-Serve 的演讲里有反例。",
+            why: "常被引用的“23 倍”出自这里。它把收益拆开了：只换成 continuous batching 是 8 倍，再加上 vLLM 的显存优化才到 23 倍，正好引出 C5。",
+            selfTest: [
+              {
+                q: "23 倍、8 倍、4 倍分别是什么和什么比？",
+                a: "都是和朴素的 static batching（Hugging Face Pipelines）比吞吐，模型是 OPT-13B，跑在单张 40 GB 的 A100 上。FasterTransformer 优化了模型实现，但仍是 static batching，约 4 倍。text-generation-inference 和 Ray Serve 上的 continuous batching 约 8 倍。vLLM 在 continuous batching 之外还做了显存优化，最多 23 倍。",
+              },
+              {
+                q: "文中怎样估算 13B 模型在 40 GB 的 A100 上能 batch 多少个序列？这说明了什么？",
+                a: "每个 token 的状态约 1 MB，26 GB 参数之外剩约 14 GB，能放约 14k 个 token。序列长 512 时最多约 28 个序列，2048 时只有 7 个，这还没算中间结果。吞吐主要取决于显存里能放下多大的 batch，所以省显存就等于提高吞吐。",
+              },
+              {
+                q: "这篇文章说 continuous batching 也叫 dynamic batching，Handbook 却把 dynamic batching 当成另一种策略。听到 “dynamic batching” 该怎么理解？",
+                a: "这个词有歧义。文中的 Note 说 continuous batching、dynamic batching、iteration-level scheduling 意思接近，但 dynamic batching 容易和 request-level 的批处理混淆。Handbook 和 Triton 里的 dynamic batching 是 request-level 的：到点或坐满就发车，整批跑完才换下一批。听到这个词，先问清楚 batch 是每个 iteration 重组，还是整批跑完才换。",
+              },
+              {
+                q: "为什么输出长度的差异越大，continuous batching 相对 static batching 的优势越大？",
+                a: "static batching 要等一批里最长的序列生成完，短序列结束后的位置一直空着，长度差异越大，空着的位置越多。文中的吞吐测试里，随着长度方差增大，朴素 static batching 的吞吐跌到 81 token/s；continuous batching 则立刻用新请求填上空位。",
+              },
+            ],
+          },
         ],
         coding: {
           title: "In-Memory Database（4 级递进）",
@@ -1449,12 +1696,182 @@ window.STUDY_PLANS = [
         id: "c5",
         phase: "engine",
         title: "显存管理",
-        ready: false,
+        ready: true,
         goal: "理解 KV cache 的显存碎片问题，以及 PagedAttention 如何借鉴操作系统的分页思想解决它。",
-        outline: [
-          "vLLM PagedAttention 论文：block table",
-          "显存碎片：内部碎片与外部碎片",
-          "请求抢占：swap 与 recompute",
+        materials: [
+          {
+            type: "视频",
+            title: "Stanford CS336 Spring 2025 · Lecture 10: Inference（PagedAttention 片段）",
+            source: "Stanford CS336 · Percy Liang",
+            url: "https://www.youtube.com/watch?v=fcgPYo3OtV0&t=4771s",
+            minutes: 4,
+            scope: "看 1:19:31 到 1:21:25，约 2 分钟。Percy 很快过了一遍 PagedAttention：请求随时进来又随时结束，按未知的输出长度预留空间，会产生内部碎片和外部碎片；借操作系统虚拟内存的思路，把 KV cache 切成小 block，哪里有空位就放哪里；多个序列共享前缀时，用引用计数和 copy-on-write。他把外部碎片说成“请求之间的 padding”，不够准确，以下面 SOSP talk 和论文的说法为准。1:21:25 之后是整节课的总结，约 1 分钟，可以顺手看完。前面 1:17:30 到 1:19:31 讲 continuous batching 和 selective batching，属于 C4。",
+            why: "C3 看过的同一节课的最后几分钟。C3 算清了 KV cache 有多大，这里接着讲它在显存里怎么放。两分钟只够建立印象，细节看下一个视频。",
+            selfTest: [
+              {
+                q: "按 Percy 的说法，KV cache 为什么会碎片化？PagedAttention 从操作系统借了什么？",
+                a: "请求随时到来又随时结束，系统要先给每个请求分配空间，却不知道它会生成多少 token，用不完的部分就是内部碎片，请求和请求之间还会留下外部碎片。PagedAttention 借用虚拟内存的做法：把 KV cache 切成一个个 block，只保证 block 内部连续，block 本身可以放在显存里任何空闲的位置。",
+              },
+              {
+                q: "多个序列共享同一段前缀的 block 时，copy-on-write 怎样工作？",
+                a: "每个 block 维护一个引用计数，记录有几个序列在用它。某个序列要往共享的 block 里写入不同的内容时，先复制一份给自己，再把原 block 的引用计数减一。",
+              },
+            ],
+          },
+          {
+            type: "视频",
+            title: "SOSP '23 | Efficient Memory Management for Large Language Model Serving with PagedAttention",
+            source: "ACM SOSP '23 · Woosuk Kwon & Zhuohan Li",
+            url: "https://www.youtube.com/watch?v=UdNocRPQS3Y",
+            minutes: 30,
+            scope: "全长 23:37，看完正片 0:00–17:05，再听问答 17:11–23:32。0:00–4:00 是背景（自回归生成、batching、KV cache），C1–C3 都学过，可以开 1.5 倍速。4:02–4:54：以前的系统按最大长度给每个请求预分配一段连续显存，造成内部碎片和外部碎片。4:59–8:16：PagedAttention 本身，包括 KV block、逻辑块和物理块、block table、按需分配新 block、为什么碎片几乎为零，以及 block size 怎么选。8:19–10:54 换 Zhuohan Li 讲：并行采样和 beam search 怎样共享 block，copy-on-write 发生在哪一步。10:54–12:59：物理块用完时的抢占，swap 和 recompute 各自的代价。12:59–13:54：和操作系统虚拟内存的相同点与不同点。13:54–17:05：系统架构、实验结果和总结。问答里 17:11–18:05 关于专利的问题可以跳过；19:21–21:12 说明这里的外部碎片是应用层的概念，和 CUDA 自己的分配器无关；21:15–22:36 讲实际 batch 只从 7 左右提高到 30 左右，离算力饱和还很远，以及用类似操作系统的 watermark 避免频繁抢占；22:38–23:29 讲共享前缀可以像共享库一样常驻显存，C6 细讲。",
+            why: "vLLM 的两位第一作者在 SOSP '23 上讲自己的论文，23 分钟覆盖了本周期的全部概念：碎片、block table、copy-on-write、swap 和 recompute。同一组作者在 Ray Summit 2023 还有一个 32 分钟的版本，讲得更慢，但没有抢占这一节，所以选这个。它讲的是 2023 年的设计，今天的 V1 改了什么，看后面的文档和代码。",
+            selfTest: [
+              {
+                q: "以前的系统怎样给 KV cache 分配显存？为什么会同时出现内部碎片和外部碎片？talk 给出的利用率是多少？",
+                a: "给每个请求按最大长度预分配一段连续空间。输出实际多长事先不知道，没用上的部分就是内部碎片；各请求的最大长度不同，分到的连续空间大小不一，彼此之间的空隙就是外部碎片。profiling 显示只有 20% 到 40% 的 KV cache 空间真正存了 token 的状态。问答里作者补充，这些碎片发生在应用层管理的 KV cache 空间里，和 CUDA 怎么分配显存无关。",
+              },
+              {
+                q: "block table 记录什么？为什么 PagedAttention 的内部碎片很小、外部碎片为零？代价是什么？",
+                a: "block table 记录每个请求的逻辑块对应哪个物理块：逻辑上 token 按顺序存在相邻的块里，物理上这些块可以散在任何位置。新 token 追加到最后一块，满了才分配新块，所以内部碎片只出现在每个序列的最后一块，上限是 block size，而 block size 比常见序列长度小几个数量级；所有块大小相同，所以没有外部碎片。综合起来 KV cache 利用率超过 96%，是以前系统的 2.5 到 5 倍。代价是 attention kernel 要按 block table 间接取数据，talk 说这个算子因此慢 10% 到 15%。",
+              },
+              {
+                q: "block size 太大或太小各有什么问题？vLLM 默认用多少？",
+                a: "太大，最后一块的内部碎片变多；太小，空间局部性差，GPU 读取 KV 不够高效，而且 swap 时会变成很多次小数据传输，开销更高。作者在不同数据集上测试后发现 16 普遍表现不错。",
+              },
+              {
+                q: "并行采样时，两个样本的 prompt 部分怎样共享？copy-on-write 发生在什么时候？共享能省多少显存？",
+                a: "prompt 只算一次、只存一份，两个样本的逻辑块映射到同一组物理块。两个样本生成出不同的 token、都要往 prompt 的最后一块里写时，用 copy-on-write 把这一块复制一份，各写各的，之后独立生成。所以除了最后一块，prompt 的块都能共享，prompt 越长省得越多。beam search 的候选之间还共享一部分已生成的块，共享关系一直在变，像反复 fork 出来的进程树。实验中共享为并行采样省了 30% 的显存，为 beam search 省了 60% 以上。",
+              },
+              {
+                q: "物理块用完时有哪两种抢占方式？为什么总是整个请求一起换出或重算？作者最后默认用哪种？",
+                a: "swap 把 GPU 上的 KV block 拷到更大、更便宜的 CPU 内存；recompute 直接删掉 KV cache，恢复时用请求已有的 token 重新算。生成新 token 需要之前所有 token 的 KV，只保留一部分没有用，所以按整个请求抢占。block 小时 swap 会变成大量小传输，开销大；recompute 能在 GPU 上并行处理所有 token，不用一个个生成，出乎意料地快，block 小时甚至比 swap 更快。为了简单，作者能 recompute 就 recompute，并按先来先服务决定抢占谁。",
+              },
+              {
+                q: "和操作系统的虚拟内存相比，PagedAttention 有哪些相同点和不同点？",
+                a: "相同：都用分页减少碎片；都允许多个进程（这里是多个样本）共享同一个物理页（块），减少浪费。不同：block table 比实际数据小得多，所以用简单的单级表，而不是操作系统的多级页表；作为 LLM 服务这个具体应用，可以按请求整体抢占，还可以靠重算恢复数据，论文 §8 指出操作系统做不到后一点。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "Architecture Overview（vLLM V1 的进程架构、调度与抢占）",
+            source: "vLLM 官方文档",
+            url: "https://docs.vllm.ai/en/stable/design/arch_overview/",
+            minutes: 20,
+            scope: "当前 stable 版本是 v0.34.0。只读两节：V1 Process Architecture（API server、engine core、GPU worker、DP coordinator 四类进程，以及进程数怎么算），Scheduler（token budget、两种 Scheduling Policies、Preemption）。Entrypoints 的代码示例、Async Scheduling，以及 LLM Engine 之后的各节先跳过，C7 部署时再看。读完 Preemption，顺着末尾的链接读 Optimization and Tuning 页的 Preemption 一节（https://docs.vllm.ai/en/stable/configuration/optimization/#preemption）；那里的示例告警日志（Sequence group … PreemptionMode.RECOMPUTE）还是旧 V0 的格式，不用在意；文中说的 Prometheus 指标叫 `vllm:num_preemptions`。最后打开 vLLM V1 页（https://docs.vllm.ai/en/stable/usage/v1_guide/），在 Feature Support 表里找到 GPU <> CPU KV Cache Swapping 一行，状态是 Removed，再看下面 KV Cache features 一小节对它的说明。",
+            why: "SOSP talk 讲的是 2023 年的 V0。V1 重写了引擎核心，这几段官方文档讲清了今天谁在管 KV block、抢占选谁、为什么不再 swap，也是下一项读代码的地图。",
+            selfTest: [
+              {
+                q: "在一台 4 卡机器上执行 `vllm serve -tp=4`（文档里的例子），会起哪些进程？哪个进程管 KV cache 的 block？和 SOSP talk 里讲的架构比有什么变化？",
+                a: "1 个 API server、1 个 engine core、4 个 GPU worker，共 6 个进程。API server 处理 HTTP 和分词，通过 ZMQ 把请求交给 engine core；engine core 运行调度器并管理 KV cache；每张卡一个 worker，负责加载权重、执行前向。分工和 talk 13:54 之后讲的一样：一个集中的调度器管 block table，worker 按它发来的指令执行。不同的是 V1 把这几部分拆成了独立的进程。",
+              },
+              {
+                q: "KV cache 不够时，V1 抢占哪个请求？被抢占的请求接下来会怎样？",
+                a: "默认的 FCFS 策略抢占最后被接纳的那个 running 请求；Priority 策略抢占优先级最低的请求（priority 值最大，相同时到达越晚越先）。被抢占的请求释放全部 KV block，进度清零，回到 waiting 队列：FCFS 下放在队首，Priority 下按 (priority, arrival_time) 插回。重新被调度时整段重算，不会从 CPU 内存换回；prefix caching 或 KV connector 能马上恢复其中一部分进度。",
+              },
+              {
+                q: "论文同时实现了 swap 和 recompute，V1 为什么只剩 recompute？",
+                a: "vLLM V1 页把 GPU <> CPU KV Cache Swapping 列为 Removed，理由是在新的简化核心架构下，处理抢占已经不需要 swap；Optimization 页也说 recompute 在 V1 架构下开销更低。SOSP talk 当年就讲过：block 小时 swap 会变成大量小传输，recompute 反而更快，所以作者那时就默认优先用 recompute。",
+              },
+              {
+                q: "线上 preemption 很频繁，Optimization 页建议调哪些参数？各有什么代价？",
+                a: "不设置或调高 `gpu_memory_utilization`：CUDA 和 ROCm 上默认启用 extensible KV cache，这个值默认就是 1.0，调低等于把显存从 KV cache 里拿走。调小 `max_num_seqs` 或 `max_num_batched_tokens`：同时跑的请求变少，需要的 KV cache 也少。加大 `tensor_parallel_size`：权重分到更多卡上，每张卡留给 KV cache 的显存更多，但同步开销可能变大。加大 `pipeline_parallel_size`：每张卡放的层更少，但可能增加延迟。抢占次数可以从 Prometheus 指标里监控。",
+              },
+            ],
+          },
+          {
+            type: "代码",
+            title: "vllm-project/vllm · vllm/v1/core（v0.34.0，KV block 管理与抢占）",
+            source: "GitHub",
+            url: "https://github.com/vllm-project/vllm/tree/v0.34.0/vllm/v1/core",
+            minutes: 45,
+            optional: true,
+            scope: "固定在 v0.34.0 这个 tag 上读，行号才对得上。只看五处，合计约 250 行。① `kv_cache_utils.py` 第 166–190 行 `KVCacheBlock`：一个物理 block 的元数据，包括 `block_id`、`ref_cnt`、`block_hash`（C6 的 prefix caching 用）和空闲链表指针；第 254–275 行 `FreeKVCacheBlockQueue` 的注释：空闲 block 串成一个双向链表。② `block_pool.py` 第 107–165 行 `BlockPool` 的构造：启动时一次建好全部 block，放进空闲队列，0 号 block 留作 null block；第 681–722 行 `get_new_blocks` 从队头取块，`ref_cnt` 置为 1；第 774–792 行 `touch` 在别的请求命中同一前缀时给 `ref_cnt` 加一；第 798–839 行 `free_blocks` 把 `ref_cnt` 减一，减到 0 才放回队列（有 hash 的放队尾、没有的放队头，这是 C6 的 LRU 淘汰，先跳过）。③ `single_type_kv_cache_manager.py` 第 124–131 行 `req_to_blocks`：每个请求一个 `list[KVCacheBlock]`，下标是逻辑块号，元素是物理块，这就是调度器这边的 block table。④ `sched/scheduler.py` 第 809–811 行开始遍历 running 队列；第 927–996 行，`allocate_slots` 返回 None 就进入抢占循环；第 1853–1897 行 `_preempt_request`；第 1065–1066 行，这一步只要发生过抢占，就不再接纳 waiting 队列里的请求。⑤ `vllm/v1/worker/gpu/block_table.py` 第 402–409 行：worker 用 block table 把 token 位置翻译成 KV cache 里的 slot。Mamba、sliding window 等混合模型的 manager、KV connector、投机解码的 lookahead、encoder cache 和 async scheduling 都跳过。另外对照论文看两处变化：V1 去掉了 sequence group，`n > 1` 在 `vllm/v1/engine/async_llm.py` 第 555 行被拆成 n 个独立的子请求；beam search 移出了引擎核心，改成在外面一步一步发请求，靠 prefix caching 复用上一步的 KV（RFC #8306），C6 再讲。talk 问答里提到的 watermark，在 V1 里是 `SchedulerConfig.watermark`（`vllm/config/scheduler.py` 第 208 行），默认 0.0，即不启用。",
+            why: "talk 和论文讲的是 2023 年 V0 的实现。这几处是今天 vLLM 真正在跑的代码，可以看到哪些概念原样保留（block、引用计数、block table、FCFS 下先抢占最晚的请求），哪些变了（没有 swap，没有 sequence group）。C6 的 prefix caching 也在这几个文件里；本周期的编程题同样是写一个请求调度器。",
+            selfTest: [
+              {
+                q: "V1 代码里，物理 block 和 block table 分别是什么数据结构？K、V 的数值存在这些对象里吗？",
+                a: "物理 block 是 `KVCacheBlock`，注释写明它只是 block 的元数据：编号、引用计数、hash 和空闲链表指针。调度器这边的 block table 是 `req_to_blocks[request_id]`，一个 `KVCacheBlock` 列表，第 i 个元素就是第 i 个逻辑块对应的物理块。K、V 的数值不在这些对象里，而在 GPU worker 管理的显存里；调度器只分配 block 编号，worker 按第 402–409 行算出的 slot 去读写。",
+              },
+              {
+                q: "`get_new_blocks`、`touch` 和 `free_blocks` 怎样维护 `ref_cnt`？为什么减到 0 才放回空闲队列？",
+                a: "分配时从空闲队列队头取出，`ref_cnt` 设为 1；另一个请求命中同一前缀时 `touch` 加一；释放时减一，只有减到 0 才放回队列。一个物理 block 可能同时被几个请求引用，某个请求结束时，不能把别人还在用的 block 收回去。这和论文给共享 block 加引用计数是同一个道理。",
+              },
+              {
+                q: "`allocate_slots` 返回 None 以后，调度器做了什么？FCFS 下为什么抢占 `self.running[-1]`？",
+                a: "进入一个循环：选一个受害者，把它从 running 队列移除，调用 `_preempt_request` 释放它的 block，再重试分配，直到成功；如果选中的就是当前请求自己，说明没有别人可抢，这一步放弃调度它。running 队列按接纳的先后排列，`running[-1]` 是最晚被接纳的请求。先抢占最晚的，保证先到的请求先完成，和 talk 里说的先来先服务一致。",
+              },
+              {
+                q: "`_preempt_request` 做了哪几件事？为什么说把 `num_computed_tokens` 设为 0 就等于选择了 recompute？",
+                a: "释放这个请求的全部 KV block，状态改为 PREEMPTED，`num_computed_tokens` 清零，`num_preemptions` 加一，再用 `prepend_request` 放回 waiting 队首。文档的 Scheduler 一节说，调度器每一步给请求分配 token，就是为了补上已算 token 和总 token 之间的差距。清零之后，它再次被调度时，prompt 加上已经生成的 token 会像 prefill 一样全部重算，没有任何数据搬到 CPU。如果开着 prefix caching，它刚释放、还没被别人占用的 block 可以直接命中，少算一部分；`KVCacheManager.free` 按倒序释放，就是为了让尾部的块先被淘汰。",
+              },
+              {
+                q: "第 1065–1066 行：这一步只要发生过抢占，就不再接纳 waiting 队列里的请求。这样做有什么道理？",
+                a: "代码只写了条件 `if not preempted_reqs`，没有解释。论文 §4.5 讲 swap 时也有类似规则：一旦发生抢占，先不接新请求。我的理解是：显存连正在跑的请求都不够用，这时接新请求，刚腾出来的 block 马上又被占满，只会引发更多抢占；被抢占的请求已经排在 waiting 队首，下次有空间时它最先回来。",
+              },
+              {
+                q: "worker 怎样把 token 的位置翻译成 KV cache 里的 slot？和操作系统的页表翻译怎么对应？",
+                a: "第 402–409 行：`位置 // block_size` 得到逻辑块号，相当于虚拟页号；`位置 % block_size` 是块内偏移，相当于页内偏移；用逻辑块号查这个请求的 block table 得到物理块号，相当于页框号；`物理块号 × block_size + 偏移` 就是 slot，相当于物理地址。",
+              },
+            ],
+          },
+          {
+            type: "文章",
+            title: "vLLM: Easy, Fast, and Cheap LLM Serving with PagedAttention",
+            source: "vLLM Blog · Woosuk Kwon、Zhuohan Li 等",
+            url: "https://vllm.ai/blog/2023-06-20-vllm",
+            minutes: 10,
+            optional: true,
+            scope: "2023 年 6 月 vLLM 开源时发布的博客，原地址 blog.vllm.ai 现在会跳转到这里。只读 The Secret Sauce: PagedAttention 一节，重点看四张动图：KV cache 分块存放、生成过程中按需分配物理块、并行采样共享 prompt 的块、copy-on-write。开头 Beyond State-of-the-art Performance 的吞吐图扫一眼即可；LMSYS 部署和 Get started 两节跳过。",
+            why: "SOSP talk 的幻灯片翻得快，这里把同样几张图做成了动画，可以慢慢看 block table 是怎么一步步填满的。作者和 talk 相同，内容一致，不是另一种讲法。",
+            selfTest: [
+              {
+                q: "博客说以前的系统浪费了多少 KV cache 显存？vLLM 浪费多少？浪费出现在哪里？",
+                a: "以前的系统因为碎片和过度预留，浪费了 60%–80% 的显存；vLLM 只浪费不到 4%，浪费只出现在每个序列的最后一个 block。",
+              },
+              {
+                q: "博客说吞吐比 HuggingFace Transformers 高 24 倍，论文却说比当时最好的系统高 2–4 倍。为什么差这么多？",
+                a: "比较对象不同。博客对比的是 HF Transformers（最高 24 倍）和 TGI（最高 3.5 倍）；论文对比的是 FasterTransformer 和 Orca，Orca 已经做了 iteration-level 调度，剩下的差距主要来自显存管理。看到这类倍数，先问清基线是谁。",
+              },
+            ],
+          },
+          {
+            type: "论文",
+            title: "Efficient Memory Management for Large Language Model Serving with PagedAttention",
+            source: "Kwon et al., SOSP 2023",
+            url: "https://arxiv.org/abs/2309.06180",
+            minutes: 60,
+            optional: true,
+            scope: "按这个顺序读，约 60 分钟。§1 和 Figure 1、2（第 1–2 页）：显存里权重和 KV cache 的比例，三种基线各浪费在哪里。§3、§3.1 和 Figure 3（第 4–5 页）：OPT-13B 每个 token 800 KB 怎么算出来，三种浪费 reserved、internal fragmentation、external fragmentation 的定义。§4.1–4.3 和 Figure 5–7（第 5–6 页）：分块的 attention 公式、KV cache manager、block table 里记录的物理块号和已填位置数（# filled）、解码过程的逐步演示。§4.4 只读 Parallel sampling 和 Beam search 两段及 Figure 8、9（第 6–7 页），Shared prefix 一段（Figure 10）留给 C6。§4.5 Scheduling and Preemption（第 8 页）。§6.2–6.3 和 Figure 13、15（第 10–11 页）看结果数字。§7.1–7.3 和 Figure 18、19（第 12–13 页）：kernel 开销、block size 的取舍、swap 和 recompute 的实测对比。§8 Discussion（第 13 页）：为什么这个思路不适合训练和非 LLM 的模型服务。跳过 §2.1–2.2（C1 学过）、§2.3（C4）、§4.6 分布式执行（C9）、§5 实现细节、§6.4–6.5 和 §9。",
+            why: "talk 的原文。talk 没展开的地方都在这里：第三种浪费 reservation、block table 里的 # filled、beam search 的完整例子、swap 和 recompute 的实测对比。只读和本周期有关的章节。",
+            selfTest: [
+              {
+                q: "Figure 2 里，Orca (Max)、Orca (Pow2)、Orca (Oracle) 三种基线真正用来存 token 状态的显存各占多少？其余浪费在哪里？vLLM 是多少？",
+                a: "Orca (Max) 只有 20.4%，另有 reservation 13.3%、internal frag. 57.3%、external frag. & others 8.9%。Orca (Pow2) 是 26.8%，另有 17.9%、13.6%、41.6%。Orca (Oracle) 是 38.2%，另有 reservation 25.2%、external frag. & others 36.6%，没有内部碎片，因为它假设事先知道输出长度。vLLM 是 96.3%。正文的总结是：现有系统只有 20.4% - 38.2% 的 KV cache 显存用来存实际的 token 状态。",
+              },
+              {
+                q: "reserved、internal fragmentation、external fragmentation 三者有什么区别？为什么即使事先知道输出长度，预分配仍然浪费？",
+                a: "reserved 是留给这个请求将来的 token 的位置，最终会用上，但整个生命周期都占着，别的请求用不了；internal fragmentation 是按最大长度多分配、最后也没用上的位置，请求结束后才知道；external fragmentation 来自 buddy allocator 这类分配器在各请求的连续块之间留下的空隙。即使知道长度，整块空间在请求的整个生命周期里都被预留，其他较短的请求无法使用其中暂时空着的部分。",
+              },
+              {
+                q: "Figure 6 的例子：prompt 有 7 个 token，block size 是 4。prefill 和接下来两步解码之后，block table 分别是什么样？",
+                a: "prefill 后，逻辑块 0 映射到物理块 7（已填 4 个），逻辑块 1 映射到物理块 1（已填 3 个），最后一块留一个空位。第一步解码，新 token 写进物理块 1 的空位，已填数从 3 变成 4。第二步解码，最后一块已满，分配物理块 3 给逻辑块 2，已填 1 个。显存只按需增长，每个请求的浪费都限制在一个块以内。",
+              },
+              {
+                q: "并行采样和 beam search 中，块是怎样共享、何时复制的？Figure 15 测得省了多少显存？",
+                a: "并行采样：两个样本的 prompt 逻辑块映射到同一组物理块，引用计数为 2；样本 A1 要往最后一个 prompt 块写时，发现引用计数大于 1，就分配新块、复制内容，并把原块计数减为 1，之后 A2 直接写原块。beam search 的候选之间还共享部分已生成的块，被淘汰的候选的块引用计数减到 0 就释放，复制只发生在新 token 落进旧的共享块时，每次只复制一个块。Alpaca 上，并行采样省了 6.1% - 9.8%，beam search 省了 37.6% - 55.2%；ShareGPT 上分别是 16.2% - 30.5% 和 44.3% - 66.3%。",
+              },
+              {
+                q: "§4.5 的抢占策略是怎样的？§7.3 比较 swap 和 recompute 得出了什么结论？",
+                a: "采用 FCFS，最晚到的请求最先被抢占；驱逐是 all-or-nothing，一个序列的块要么全部驱逐、要么都不动；同一请求的多个序列（比如 beam 候选）组成 sequence group，一起抢占、一起恢复。swap 把块拷到 CPU 内存，由 CPU block allocator 管理；recompute 把已生成的 token 拼到 prompt 后面，一次 prefill 就能重建全部 KV。§7.3：block 小时 swap 变成大量小的 PCIe 传输，开销过大；recompute 的开销与 block size 无关。所以小 block 适合 recompute、大 block 适合 swap，但原文说 “recomputation overhead is never higher than 20% of swapping's latency”，对照 Figure 19a，意思是 recompute 最多只比 swap 慢两成左右；block size 在 16 到 64 之间时，两者端到端表现相近。",
+              },
+              {
+                q: "PagedAttention 的间接寻址有多大代价？为什么仍然划算？",
+                a: "§7.1：访问 block table、多出的分支和变长序列处理，让 attention kernel 的延迟比高度优化的 FasterTransformer 高 20–26%（talk 里说的是 10% 到 15%，两处的比较对象可能不同，记论文的数字即可）。但它只影响 attention 这一个算子，而服务吞吐受显存限制。Table 1 中，13B 模型在 A100 40GB 上只有 12 GB 能放 KV cache，最多 15.7K 个 slot；Orca (Max) 每个请求预留 2048 个位置，最多只能放 7 个请求（15.7K ÷ 2048 ≈ 7.7，这一步是我算的），Figure 13a 中它平均 batch 正好是 7.00，vLLM 是 30.42。端到端，ShareGPT 上 vLLM 能承受的请求速率是 Orca (Oracle) 的 1.7×–2.7×、Orca (Max) 的 2.7×–8×，摘要总结为吞吐提升 2-4×。",
+              },
+            ],
+          },
         ],
         coding: {
           title: "LLM Request Scheduler（4 级递进）",
@@ -1468,48 +1885,1162 @@ window.STUDY_PLANS = [
         id: "c6",
         phase: "engine",
         title: "前缀缓存",
-        ready: false,
+        ready: true,
         goal: "理解多个请求如何共享相同前缀的 KV cache，以及它对路由策略的影响。",
-        outline: [
-          "SGLang RadixAttention",
-          "API 层的 prompt caching（Anthropic / OpenAI）",
-          "cache-aware 路由",
+        materials: [
+          {
+            type: "视频",
+            title: "Efficient LLM Inference with SGLang（只看 RadixAttention 部分）",
+            source: "AMD Advancing AI 2024 · Lianmin Zheng（SGLang 第一作者）",
+            url: "https://www.youtube.com/watch?v=Ny4xxErgFgQ&t=224s",
+            minutes: 15,
+            scope: "看 3:44 到 14:55，约 11 分钟，链接会从 3:44 开始播放。3:44 起是 SGLang 后端架构，注意 4:32 讲的 page size 正好是 1 个 token。6:00 到 10:00 讲多轮对话、few-shot、并行采样、树搜索里哪些部分可以共享 KV cache。10:03 起是 RadixAttention：用基数树保存所有请求的 KV cache，逐步演示插入、前缀匹配、分裂节点和按 LRU 递归淘汰叶子，建议在树的几张图上暂停看清楚。13:30 起讲 cache-aware 调度：单机内按前缀匹配长度重排等待队列，多副本时用 router 跟踪各 worker 的缓存再分发。14:55 以后讲 JSON 约束解码、CPU 调度和 torch.compile，不属于本周期。",
+            why: "SGLang 第一作者亲自讲 RadixAttention，十来分钟讲清本周期的核心：为什么能共享、树怎么维护、怎么淘汰、调度和路由怎么配合。下一条论文是同一组作者写的详细版。",
+            selfTest: [
+              {
+                q: "为什么不同请求可以共享同一段 KV cache？演讲举了哪几类可以共享的工作负载？",
+                a: "KV cache 只取决于前面的 token，也就是前缀，所以前缀相同的请求可以直接复用这一段，省掉重复的计算和显存。演讲举的例子有：多轮对话里不断累积的聊天历史；few-shot 里每个请求都相同的示例；对同一个问题并行采样多个答案再选最好的；用 MCTS 或 DFS 做树搜索时，各分支共享父节点。",
+              },
+              {
+                q: "当时的推理引擎为什么做不到这种复用？RadixAttention 的做法有什么不同？",
+                a: "早期引擎只为单次调用优化，请求结束就丢掉 KV cache；而且可复用的结构分散在多次调用里，状态很难追踪。RadixAttention 不丢弃，而是保留所有请求的 KV cache，放进一棵基数树（压缩过的前缀树）里统一管理，新请求到来时先在树上做前缀匹配。",
+              },
+              {
+                q: "按演讲的例子，基数树在下面几种情况下怎么变化：第一轮对话、同一会话的第二轮、另一个用户开启新会话、显存不够？",
+                a: "第一轮：system prompt、用户消息和模型回复拼成一条边，接到根节点下。第二轮：前缀匹配命中第一轮，复用它的 KV cache，新的一轮作为新的边和节点接在后面。新会话：在 system prompt 处把原来的边分裂成两支，两个会话共享公共部分。显存不够：递归地淘汰最近最少使用的叶子节点。",
+              },
+              {
+                q: "cache-aware 调度在单机和多副本两种情况下分别做什么？",
+                a: "单机：等待队列里请求很多时，按每个请求与缓存的前缀匹配长度重新排序，提高命中率。多副本：用一个 router 跟踪各个 worker 的缓存状态，把请求发给缓存了匹配前缀的那个 worker。",
+              },
+              {
+                q: "演讲承认在线服务的树会很快分叉。那 RadixAttention 在哪类场景收益最大？",
+                a: "在线服务里不同用户的请求很快就分叉了。树搜索和批处理任务的复用机会多得多，命中率高。演讲说树里维护几十万个 token 开销也很低；当时的测试里，开启 KV cache 复用后多种负载的吞吐最高提升 5 倍。",
+              },
+              {
+                q: "SGLang 的 page size 是多少？演讲说这样设计有什么好处？",
+                a: "正好 1 个 token。好处是完全没有 padding，可以做更细粒度的调度；基数树也能按 token 匹配，所以图片 token 和文本 token 都能复用。",
+              },
+            ],
+          },
+          {
+            type: "论文",
+            title: "SGLang: Efficient Execution of Structured Language Model Programs（§3 RadixAttention 与附录 A）",
+            source: "NeurIPS 2024 · Lianmin Zheng、Ying Sheng 等",
+            url: "https://arxiv.org/abs/2312.07104",
+            minutes: 35,
+            optional: true,
+            scope: "看完视频后读 v2 的 PDF。第 3 节 Efficient KV Cache Reuse with RadixAttention：第 4 页下半到第 6 页的 Distributed Cases，包括第 5 页图 3 九个步骤的树变化。第 8 页 Production deployment 一段。附录 A.2 到 A.4（第 14 到 16 页）：Algorithm 1 调度伪代码、定理 3.1 的证明、多副本数据并行的 meta-tree。其余章节讲前端语言、压缩状态机解码和 API 投机执行，跳过。",
+            why: "视频的详细版，同一组作者。补上了视频没讲的细节：引用计数、缓存和运行中的请求共用显存池、最长前缀优先为什么最优、会不会饿死，以及多副本时 router 怎样维护全局视图。",
+            selfTest: [
+              {
+                q: "为什么每个树节点要维护引用计数？SGLang 有没有为缓存预留固定大小的显存？",
+                a: "continuous batching 下，正在运行的 batch 用到的节点不能被淘汰。每个节点记录有多少个运行中的请求在用它，计数为 0 才能淘汰。SGLang 不预留固定大小的缓存池，缓存的 token 和运行中的请求共用同一个显存池，动态分配。等待的请求足够多时，系统会把缓存全部淘汰，换更大的 batch。",
+              },
+              {
+                q: "为什么先淘汰叶子？",
+                a: "先淘汰叶子，它们的公共祖先（比如共享的 system prompt）就还能继续被复用，直到祖先自己也变成叶子才会被淘汰。",
+              },
+              {
+                q: "定理 3.1 说了什么？DFS 顺序为什么能达到最优命中率？贪心的最长前缀优先有什么代价？",
+                a: "对一批已知的请求（离线情况），只要缓存容量不小于最长请求的长度，按这些请求组成的基数树做深度优先遍历，命中率最优；最长共享前缀优先的顺序就等价于 DFS。原因是每条边的 KV cache 至少要算一次。DFS 第一次算出某条边后，会接着处理它的整棵子树，期间这条边一直被命中、不会被淘汰；处理完就不再访问。所以每条边只算一次，正好达到下界。在线时新请求会打乱 DFS 顺序，只能近似。代价是可能饥饿：前缀匹配短的请求一直排不上，论文把它留作未来工作。",
+              },
+              {
+                q: "fork 原语里的 frontend hint 是什么？为什么需要它？",
+                a: "执行 fork 时，前端先把公共前缀单独发给运行时，保证这段前缀先被正确插入树中，然后再发各分支的 prompt。这样简化了运行时的调度和匹配，是前后端协同设计的例子。",
+              },
+              {
+                q: "多副本（数据并行）时，附录 A.4 的 router 怎么知道每个 worker 缓存了什么？一致性如何？",
+                a: "每个 worker 维护自己的子树，router 维护一棵 meta-tree，记录所有子树和它们所在的设备。新请求到来时，先在 meta-tree 上做前缀匹配，按与各 worker 共享前缀的长度等亲和度来分发。处理请求时 router 和 worker 各自更新自己的树；worker 淘汰时把记录提交到一个队列，router 在空闲时再更新 meta-tree，所以是弱一致的。论文在 4 个 worker、MMLU 上测得线性扩展和最优命中率，也指出数据局部性和并行效率之间有权衡。",
+              },
+              {
+                q: "论文报告的命中率和线上效果是多少？哪类负载几乎没有加速？为什么？",
+                a: "各基准上的命中率在 50% 到 99% 之间，cache-aware 调度平均达到最优命中率的 96%。在 Chatbot Arena 上线一个月，LLaVA-Next-34B 的命中率是 52.4%，Vicuna-33B 是 74.1%，Vicuna-33B 的首 token 延迟平均降低 1.7 倍。输出很长的多轮对话几乎没有加速：KV cache 复用主要省 prefill 时间，而这时 decode 占了大头，不同会话之间也没多少可共享的部分。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "Automatic Prefix Caching（vLLM 设计文档）",
+            source: "vLLM 官方文档",
+            url: "https://docs.vllm.ai/en/stable/design/prefix_caching/",
+            minutes: 20,
+            optional: true,
+            scope: "通读全文。先看开头块哈希的定义、多模态和 `cache_salt` 两个例子，再看 Data Structure、Operations（分配、释放、LRU 淘汰）和最后 Time 1 到 Time 6 的例子。读的时候和 RadixAttention 对照：同样是复用前缀，vLLM 用链式块哈希加一个空闲队列，而不是一棵树。当前版本默认开启前缀缓存（`vllm/config/cache.py` 里 `enable_prefix_caching` 默认为 `True`）。",
+            why: "作为对照阅读。你在聊天里讨论过 `get_computed_blocks` 和“只缓存满块”，这篇是官方的设计说明。和 SGLang 的基数树放在一起看，能看清两种实现在匹配粒度和淘汰顺序上的取舍。",
+            selfTest: [
+              {
+                q: "vLLM 一个块的哈希由哪几部分组成？为什么要包含父块的哈希？",
+                a: "父块的哈希、本块的 token 元组，以及额外的哈希（LoRA ID、多模态输入的哈希、cache salt 等）。带上父块哈希，相当于每个块的哈希覆盖了它前面的整个前缀。前面任何一个 token 不同，这个块和之后所有块的哈希都不同，所以查找时从头逐块比对哈希就行。",
+              },
+              {
+                q: "文档例子里 block size 是 4，请求 1 的前 10 个 token 和请求 0 相同，能命中几个 token？如果换成 page size 为 1 的 RadixAttention 呢？",
+                a: "只命中 8 个，也就是前 2 个块，因为只缓存满块，第 3 个块只匹配了 4 个 token 中的 2 个。RadixAttention 按 token 匹配，10 个都能复用（这句是结合视频的推论）。也就是说，vLLM 里每段共享前缀末尾不满一块的部分都无法复用。",
+              },
+              {
+                q: "请求结束时，它的块为什么以倒序加入空闲队列？这和 RadixAttention 的哪条规则相似？",
+                a: "空闲队列从头部淘汰（LRU）。请求最后一个块哈希了最多的 token，最不容易被别的请求复用，应该最先淘汰，所以倒序加入，让它排在同一请求的其他块前面。这和 RadixAttention 先淘汰叶子、保留公共祖先是同一个思路。",
+              },
+              {
+                q: "为什么要把双向链表指针直接放进 `KVCacheBlock`？`ref_cnt` 起什么作用？",
+                a: "命中缓存的块要从空闲队列中间移出（touch），双向链表能 O(1) 完成，也省掉一层 Python 队列的包装。`ref_cnt` 记录有多少个请求正在用这个块：命中时加 1 并移出空闲队列，防止被淘汰；请求结束后降到 0 才放回空闲队列。",
+              },
+              {
+                q: "`cache_salt` 解决什么问题？",
+                a: "多租户环境下，攻击者可以通过延迟差异推断某段内容是否已被别人缓存过。请求带上 `cache_salt` 后，它会被注入第一个块的哈希，只有用同一个 salt 的请求才能复用彼此的缓存。另外从 v0.11 起默认哈希算法是 sha256，避免哈希碰撞。",
+              },
+            ],
+          },
+          {
+            type: "视频",
+            title: "Build Hour: Prompt Caching",
+            source: "OpenAI · Erika Kettleson（Solutions Engineer）",
+            url: "https://www.youtube.com/watch?v=tECAkJAI_Vk&t=156s",
+            minutes: 45,
+            scope: "看两段，共约 40 分钟，链接会从 2:36 开始播放。第一段 2:36 到 35:00：先讲收益和基本规则；9:36 到 11:58 讲请求在 OpenAI 内部怎样按前缀哈希选机器、再按 128 token 的块比对，是全片最重要的部分；之后是批量图片、分支聊天、长会话压缩三个演示，以及 `prompt_cache_key`、上下文工程、Responses API、Flex、`allowed_tools`、extended caching 等建议，最后是未命中原因清单。第二段 37:06 到 45:07：Warp 讲编程 agent 怎样按全局、用户、任务三个作用域组织 prompt。开头介绍、Warp 的产品演示和最后的问答可以跳过。注意视频发布于 2026 年 2 月，讲的是 GPT-5.6 之前的规则，之后的变化见下一条文档。",
+            why: "OpenAI 的工程师从应用开发者的角度讲 prompt caching：请求先按前缀哈希路由到某台机器，再在这台机器上逐块比对。这是“前缀缓存影响路由”的一个真实例子。Warp 那段给出了 agent 产品的具体做法。",
+            selfTest: [
+              {
+                q: "按视频，一个请求到达 OpenAI 后，怎样决定落到哪台机器、命中多少缓存？",
+                a: "先对 prompt 开头 256 个 token 算哈希，带了 `prompt_cache_key` 就和 key 一起算，router 据此选 engine。每个 engine 对同一前缀大约只能承受每分钟 15 个请求；OpenAI 优先保证 engine 健康，超出时宁可把流量分散出去，牺牲一些命中率。选定 engine 后，按 128 token 一块往后比对，直到第一个不匹配的 token，之前算命中，之后重新计算。生成结束后，模型的输出也写进缓存，供下一轮使用。",
+              },
+              {
+                q: "视频里缓存生效的基本条件是什么？缓存里存的是什么？",
+                a: "prompt 至少 1024 个 token，之后按 128 token 的块缓存；必须是连续的前缀，内容和顺序都完全一样。缓存自动发生，不用改代码，也不另收费（这是 GPT-5.6 之前的规则）。默认在内存里保留 5 到 10 分钟，extended prompt caching 可以保留 24 小时，做法是把缓存从内存卸载到 GPU 本地存储，因此不符合 ZDR。存的是 KV 张量，不是原始文本、token 或 embedding。",
+              },
+              {
+                q: "`prompt_cache_key` 为什么能提高命中率？粒度怎么选？",
+                a: "缓存只有在前缀相同、又落到同一台机器时才有用。只看前 256 个 token 时，同前缀的大量请求会被分散到多台机器；分支聊天里 support 和 styling 两个流程的开头相同，也会被混在一起。加 key 后按“前缀哈希 + key”分组，相关请求更可能落到同一个 engine。视频建议把它当成数据库的分片键：让每个 key 的流量不超过约 15 RPM，可以按用户、按会话，或者把小流量用户归成一组。演示里加 key 后命中率从 75% 升到 83%；一个编程类客户从 60% 升到 87%。",
+              },
+              {
+                q: "上下文工程（截断、压缩）和 prompt caching 为什么天然冲突？压缩演示说明了什么？",
+                a: "上下文工程要改动模型看到的内容，prompt caching 要求内容和上次完全一样，一截断或总结，之后的缓存就失效。演示里每 20K token 就压缩一次的方案命中率最低，只有 45%，但输入 token 只有 82,000，反而最便宜；不压缩时输入累积到 245,000 token。结论是设计压缩策略要同时算命中率和输入 token 量，再用 eval 判断质量上的收益值不值得让缓存失效。Realtime API 的 retention ratio 也是这个思路：少截几次、每次多截一点，30 分钟的会话能省 70%。",
+              },
+              {
+                q: "用推理模型时为什么要用 Responses API？要换可用的工具时怎样不破坏缓存？",
+                a: "推理模型的隐藏思维链 token 只有 Responses API 会带到下一轮；Chat Completions 是无状态的，会丢掉它们，下一轮的前缀就和模型实际见过的不一样，缓存被打断。换成 Responses API 能把命中率从 40% 提到 80%。工具定义注入在 developer 指令之前，是前缀的一部分，改工具就会失效；应保持 `tools` 列表不变，用 `allowed_tools` 在每个请求上限定可用的工具。",
+              },
+              {
+                q: "Warp 怎样按作用域组织 prompt？用户中途改了需求时应该怎么做？",
+                a: "全局：system prompt 和工具对所有用户相同，去掉其中所有动态内容，首个请求就能命中约 15,000 个 token。用户级：规则、MCP 服务器等用户相关但稳定的配置，放进紧跟其后的单独 context 消息，同一用户并行启动的多个 agent 可以共享。任务级：一个任务内 prompt 逐轮增长，复用最强。用户改需求时不要回头改最初的用户消息，那样之后所有工具调用和结果都会失效；应在末尾追加一条消息说明意图变了。改用按任务划分的 `prompt_cache_key` 后，Warp 的命中率翻了一倍多。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "Prompt caching（OpenAI API 文档）",
+            source: "OpenAI 官方文档",
+            url: "https://developers.openai.com/api/docs/guides/prompt-caching",
+            minutes: 20,
+            optional: true,
+            scope: "看完 Build Hour 后读。重点读 How caching works、How prefix matching works、Cache lifetime、Cache location 和 Summary of model differences 这张表，再读 Escape the minimum cacheable length cost trap，以及 Gotchas 的第一个例子 A shared prefix is not always a cached prefix。代码示例和各语言的计费函数略过。文档把规则分成 GPT-5.6 及以后、更早的模型两套，读的时候注意区分。",
+            why: "现行的官方说明（2026 年 12 月）。GPT-5.6 起变化很大：有了显式断点和写缓存计费，有效期改成 30 分钟和 12 小时两档，`prompt_cache_key` 也不再用来优化路由。视频讲的是旧规则，用这篇更新认识。",
+            selfTest: [
+              {
+                q: "OpenAI 的缓存存在哪里？路由看哪些因素？为什么同一前缀的流量太大反而降低命中率？",
+                a: "缓存存在单台机器上，请求只有到达持有匹配条目、且未过期的机器才能复用。路由取决于机器的负载和剩余容量、隐藏系统内容之后开头若干 token 的哈希（包括工具定义，哈希多少 token 因模型而异），以及请求带的 `prompt_cache_key`。流量超过每分钟约 15 个请求就可能溢出到其他机器，那里没有这份缓存。",
+              },
+              {
+                q: "`prompt_cache_key` 在 GPT-5.6 前后的作用有什么不同？",
+                a: "GPT-5.6 之前：给共享前缀的请求一个稳定的 key，帮助把它们路由到同一份缓存；流量大时每个 key 总共控制在约 15 RPM，超出就用确定性的映射拆成多个 key。key 只影响路由，不保证命中。GPT-5.6 及以后：路由由 OpenAI 自动处理，key 只用来给不同客户或用户分开计算缓存，也能防止跨用户的命中探测，即提交候选 prompt、看是否命中来推测别人缓存过什么。",
+              },
+              {
+                q: "GPT-5.6 及以后，写缓存和读缓存怎么计费？写一次再完整复用一次，和不用缓存比成本各是多少？",
+                a: "默认 30 分钟有效期，写入按普通输入价的 1.25 倍；Responses API 可以选 12 小时，写入 2.5 倍。这是总费率，不是额外加价。读取大多是 0.1 倍，GPT-6.2 Astra、GPT-6.2 Sol、GPT-6.1 Sol、GPT-6.1 Terra 是 0.05 倍，两档有效期读价相同。按 0.1 倍读价和 30 分钟写价，写一次再完整复用一次共 1.35 倍，不用缓存是 2 倍；十个请求是 2.15 倍对 10 倍。",
+              },
+              {
+                q: "什么是“最小可缓存长度的成本陷阱”？按文档的例子，10 个请求时原前缀多长才值得补到 1,024 个 token？",
+                a: "共享前缀短于最小可缓存长度 M 时根本不缓存。把它补到 M 要多付一些输入 token，但之后能享受读缓存折扣。盈亏平衡点是 M(r + (w − r)/N)。M = 1,024、r = 0.1、w = 1.25 时等于 102.4 + 1,177.6/N；N = 10 时，原前缀至少 221 个 token 才值得补。请求越多，这个点越接近 102.4。",
+              },
+              {
+                q: "为什么“共享的前缀”不一定是“缓存了的前缀”？怎么修？",
+                a: "隐式模式下，断点放在最后一条合格消息的末尾。如果请求是固定的 developer 消息加每次都变的 user 消息，写进缓存的前缀一直延伸到变化的内容，下一个请求对不上，而静态部分后面又没有单独的断点，所以无法复用。修法是在静态内容末尾放一个显式断点，并用 explicit 模式，避免把变化的内容写进缓存。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "Prompt caching（Claude API 文档）",
+            source: "Anthropic 官方文档",
+            url: "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+            minutes: 25,
+            scope: "跳过所有代码示例，读这几节：How prompt caching works；Pricing 表下面关于倍数的说明；Automatic caching 里多轮对话的那张表；Explicit cache breakpoints，重点是 How automatic prefix checking works 的三条原则和两个例子；Caching strategies and considerations 里的 Cache limitations、What invalidates the cache、Cache storage and sharing；以及 1-hour cache duration 到 Mixing different TTLs 之前。",
+            why: "Anthropic 没有合适的视频，直接读官方文档。它的做法和 OpenAI 不同：要用 `cache_control` 主动开启，只在断点处写缓存，靠往前回看找命中。和 OpenAI 对照，能看清 API 层 prompt caching 的共同点（精确前缀、最小长度、有效期、读写分开计价）和设计差异。",
+            selfTest: [
+              {
+                q: "Claude API 怎么开启 prompt caching？自动缓存和显式断点有什么区别？一个请求最多几个断点？",
+                a: "要用 `cache_control` 主动开启。自动缓存是在请求顶层加一个 `cache_control`，系统把断点放在最后一个可缓存的块上，并随对话增长自动后移，适合多轮对话。显式断点是把 `cache_control` 放在具体的内容块上，适合各部分变化频率不同的情况。一个请求最多 4 个断点，自动缓存也占一个。",
+              },
+              {
+                q: "“自动前缀检查”的三条原则是什么？按文档的例子，第 3 轮有 35 个块、断点在第 35 块时，为什么没有命中？",
+                a: "一、只在断点处写缓存，写的是到这个块为止的前缀的哈希，哈希是累积的。二、读时先查断点处，查不到就一块一块往前回看，找的是之前请求写过的条目，不是“没变的内容”。三、每个断点最多回看 20 个位置，含断点本身。第 2 轮的条目写在第 15 块，第 3 轮从第 35 块往回看 20 个位置只到第 16 块，差一个没找到。在第 15 块再放一个断点就能命中。",
+              },
+              {
+                q: "如果把 `cache_control` 放在“时间戳 + 用户消息”这个每次都变的块上，会怎样？应该放在哪？",
+                a: "每个请求在这个块的前缀哈希都不一样，于是每次都写一条新缓存，却永远读不到；往前回看时，前面的块也从来没被写过，同样找不到。应该放在最后一个在各请求间都不变的块上，也就是静态前缀的末尾。自动缓存在这种结构下有同样的问题，要改用显式断点。",
+              },
+              {
+                q: "缓存默认多久过期？读写怎么计价？什么时候值得用 1 小时缓存？",
+                a: "默认 5 分钟，每次被使用都会免费刷新，时间从读或写这个缓存的请求开始时算起。5 分钟缓存的写入是基础输入价的 1.25 倍，1 小时缓存的写入是 2 倍，读取一般是 0.1 倍，个别模型更低。同一个 prompt 的调用间隔小于 5 分钟时，用 5 分钟缓存就够了，它会一直被免费刷新。间隔在 5 分钟到 1 小时之间时才值得用 1 小时缓存，比如运行超过 5 分钟的子 agent，或者用户可能隔几分钟才回复的长对话。缓存命中也不计入限流额度。",
+              },
+              {
+                q: "哪些情况下即使标了 `cache_control` 也不会命中？",
+                a: "前缀短于模型的最小可缓存长度（按模型是 512、1,024、2,048 或 4,096 个 token）时不缓存，也不报错，usage 里 `cache_creation_input_tokens` 和 `cache_read_input_tokens` 都是 0。缓存按 tools → system → messages 的层级失效：改工具定义会让整个缓存失效，改 `tool_choice` 或增删图片会让 messages 部分失效。并发请求时，要等第一个响应开始后缓存才可用。不同组织之间，以及 Claude API 等平台上不同 workspace 之间，缓存互相隔离。",
+              },
+            ],
+          },
+          {
+            type: "文章",
+            title: "KV-Cache Wins You Can See: From Prefix Caching in vLLM to Distributed Scheduling with llm-d",
+            source: "llm-d 博客 · Maroon Ayoub、Tyler Smith 等（Red Hat、IBM、Google 等）",
+            url: "https://llm-d.ai/blog/kvcache-wins-you-can-see",
+            minutes: 25,
+            scope: "通读正文，约 20 分钟：单机上前缀缓存的收益，多副本时普通负载均衡怎样打散缓存，用 KVEvents 建全局索引的 precise prefix-cache scorer，四种调度策略的对比结果，以及结尾的 Choosing the Right Strategy。附录 A.2（负载设计）和 A.3（索引开销）也值得看。llm-d 本身的部署架构（Inference Gateway、EPP）留到 C10。",
+            why: "没找到把 cache-aware 路由讲深的视频，这篇是最好的单一来源。它从单机 vLLM 的前缀缓存讲起，用同一个实验比较随机、只看负载、近似前缀感知、精确前缀感知四种调度，直接回答“前缀缓存对路由有什么影响”。",
+            selfTest: [
+              {
+                q: "为什么单机上很有效的前缀缓存，扩到多副本后会失效？后果是什么？",
+                a: "每个 vLLM pod 各管各的 KV cache，普通负载均衡用与缓存无关的指标平均分发，同一个对话或 agent 的下一步请求可能被发到没有缓存的 pod。后果是：原 pod 上的缓存白白浪费，最贵的 prefill 被重复计算，TTFT 变长，GPU 忙于重复工作，整体吞吐下降。文中单机的例子是：约 10,000 token 的 prompt 第二次发给 Qwen3-32B，TTFT 从 4.3 秒降到 0.6 秒，打散后这部分收益就没了。",
+              },
+              {
+                q: "近似和精确两种前缀感知调度有什么区别？精确调度的全局视图是怎么建立的？",
+                a: "近似调度根据路由历史预测哪个 pod 可能有缓存，负载大或变化快时估计会不准。精确调度订阅每个 vLLM pod 的 KVEvents，块被创建或淘汰时都会发事件。`kvevents.Pool` 消费事件，维护“块哈希 → 所在 pod 和存储介质（GPU/CPU）”的 KV-Block Index；上层的 `kvcache.Index` 再把一段前缀映射到持有它的 pod，回答“这个请求的前缀有多少已在各个 pod 上”。",
+              },
+              {
+                q: "实验用了什么负载？四种策略的 P90 TTFT 和吞吐各是多少？",
+                a: "8 个 vLLM pod，共 16 张 H100；150 个企业客户，每个客户有 6,000 token 的共享上下文，各有 5 个用户并发提交 1,200 token 的问题，QPS 从 3 升到 60。缓存所有共享前缀需要集群 KV 容量的约 73%，约为单个 pod 的 6 倍。P90 TTFT：precise 0.542 秒，approximate 31.083 秒，load 94.865 秒，random 92.551 秒。输出吞吐：precise 8,730 tok/s，approximate 6,944.4，load 和 random 都是 4,428.7。precise 的 TTFT 比 approximate 快 57 倍，吞吐高 25%，是不感知缓存的策略的两倍多。",
+              },
+              {
+                q: "为什么最终的路由决策不能只看缓存亲和分数？按 session 做亲和为什么不够？",
+                a: "只看亲和分数，路由会非常“粘”，可能把一串请求都压到已经过载的 pod 上，其他 pod 却空着，所以要和负载分数结合。按 session 亲和只能让同一个用户留在同一处，会错过跨用户的复用：同一客户的 5 个用户共享 6,000 token 的上下文，按 session 会拆成 750 个独立会话，大部分可复用的计算都抓不到。",
+              },
+              {
+                q: "全局索引的内存开销有多大？为什么这么小？",
+                a: "索引只存块的哈希，不存 KV 张量。以 8 张 H200 跑 FP8 的 DeepSeek-R1 为例，365 GB 的 KV cache 池由许多 128 token 的块组成，每块约 8.6 MB，而在索引里只要一个 8 字节的 64 位哈希，总共约 339 KB，数据与元数据之比超过 1,000,000 比 1。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "sgl-router README · Routing policies（附 ARCHITECTURE.md §1.4）",
+            source: "SGLang 官方仓库",
+            url: "https://github.com/sgl-project/sglang/blob/main/sgl-router/README.md#routing-policies",
+            minutes: 15,
+            optional: true,
+            scope: "读 README 的 Architecture 和 Routing policies 两节，再从顶部的链接打开 ARCHITECTURE.md，读 1.4 Example: cache-aware and session-aware routing 和 Example A。REFERENCE.md 的 Pending prefixes 一节可选。这些文档描述的是 `--chat-routing reorg` 路径；不加这个参数时走旧路径，默认 `round_robin`。这个组件改得很频繁，以 2026 年 11 月底的 main 分支为准。",
+            why: "SGLang 自己的多副本路由，和论文附录 A.4 一脉相承。在 reorg 路径下，router 用引擎上报的 KV events 维护一棵本地基数树，和 llm-d 的精确调度是同一思路。你在聊天里提到的 1024 token 最小匹配就出自这里。",
+            selfTest: [
+              {
+                q: "`cache_aware` 策略怎样判定某个 engine “拥有”请求的前缀？它能用在 decode 引擎上吗？",
+                a: "engine 持有的最长缓存前缀至少要有 `--cache-affinity-min-matched-tokens` 个 token（默认 1024）；如果设了 `--cache-affinity-min-match-ratio`，还要达到 prompt 的这个比例。它只用于 plain（同一引擎做 prefill 和 decode）和 prefill 引擎组，decode 组默认用 `power_of_two`，只能换成 `session_aware`。",
+              },
+              {
+                q: "prefer 和 balanced 两种 affinity 模式有什么区别？balanced 模式什么时候放弃有缓存的 engine？",
+                a: "prefer 是默认值：拥有前缀的最佳 engine A 只要通过准入检查就选它。balanced 会再用 `power_of_two` 挑一个普通 engine B，只有当 load(A) > 倍数 × load(B)，并且 load(A) − load(B) > 差值时才换到 B，默认倍数 2，差值 1024 token 或 4 个请求。默认负载指标是 prefill_tokens，即 engine 报告的待处理未缓存 token，加上这个请求要在它上面 prefill 的 token；对 `cache_aware` 会扣掉 A 已缓存的前缀，所以命中本身算 A 的优势。没有 A 或 A 没通过准入时，都退回 B。",
+              },
+              {
+                q: "现在的 router 从哪里知道各 engine 缓存了什么？和论文附录 A.4 的 meta-tree 有什么不同？",
+                a: "engine 发布负载报告和 KV events，router 据此维护一棵本地基数树，也可以换成外部的 KV indexer；新启动的 router 副本可以从已预热的副本拷贝这棵树（peer bootstrap）。旧的 `cache_aware_zmq` 策略和 `--cache-threshold`、`--balance-abs-threshold`、`--balance-rel-threshold` 参数已经删掉。论文里的 meta-tree 由 router 根据自己分发的请求更新，worker 的淘汰再通过队列异步同步回来，是弱一致的；现在以引擎上报的事件为准。",
+              },
+              {
+                q: "pending prefixes 解决什么问题？",
+                a: "KV events 到达之前，router 看不到一个冷前缀属于谁。一批共享同一个冷前缀的请求，比如并行采样、RL rollout、agent fan-out，会被分散到多个 worker，每个都重复 prefill 这段前缀。`--cache-pending-prefix-ttl-ms` 在把请求发给某个 worker 后，在这段时间内先把前缀记在它名下，让这批请求留在一起。默认关闭。",
+              },
+            ],
+          },
+          {
+            type: "论文",
+            title: "LMCache: An Efficient KV Cache Layer for Enterprise-Scale LLM Inference",
+            source: "arXiv 2025 · Yuhan Liu、Junchen Jiang 等（TensorMesh、芝加哥大学）",
+            url: "https://arxiv.org/abs/2510.09665",
+            minutes: 30,
+            optional: true,
+            scope: "读 v2 的 PDF：第 1 节引言、第 2 节动机和使用统计、3.1 节三个挑战、第 4 节系统概览（第 1 到 6 页）；再读 8.7 节带宽与上下文长度的那张图（第 14 到 15 页）和第 9 节实际经验（第 15 到 16 页）。PD 分离相关的部分（如 8.5 节）留到 C9。",
+            why: "显存装不下时，前缀缓存的下一步是把 KV cache 卸载到 CPU、磁盘或远端存储，并在多个实例之间共享。你在聊天里提过 LMCache，这是作者写的技术报告，讲清了为什么要卸载、难点在哪、什么时候从远端加载比重算快。",
+            selfTest: [
+              {
+                q: "为什么要把 KV cache 移出 GPU 显存？论文说了哪两种场景？",
+                a: "LMCache 的使用统计显示，用户存的 KV cache 总量增长很快，远超 GPU 显存，存在显存之外的 token 被复用的次数也在增加。两种场景：一是跨请求的上下文缓存，把 KV cache 存到更低层的存储，供之后前缀相同的请求复用；二是 PD 分离，prefill GPU 算出的 KV cache 要传给 decode GPU。",
+              },
+              {
+                q: "分页的 KV cache 布局为什么让卸载和传输变难？LMCache 怎么应对？",
+                a: "页很小，通常 16 到 64 KB（vLLM 跑 Llama-3.1-8B-Instruct 时一页 62.5 KB），而且不连续，导致大量小 I/O，带宽用不满；文中引用的数据是一次传输至少要 16 MB 才能跑满网络带宽。LMCache 按可配置的 chunk 批量存取，chunk 通常比页大得多；把存取和计算流水线化，比如算当前层时加载下一层；并尽量零拷贝。",
+              },
+              {
+                q: "从远端存储加载 KV cache 一定比重新 prefill 快吗？",
+                a: "不一定，取决于带宽和上下文长度。论文的实验里，32 Gbps 时只有上下文超过 256K token，加载才比 prefill 快；64 或 128 Gbps 时所有长度都是加载更快。所以要按情况选择加载还是重算。实际部署中，有用户从自己的远端对象存储加载，TTFT 比完整 prefill 低 22% 到 32%。",
+              },
+              {
+                q: "截断上下文为什么会大幅降低前缀缓存命中率？论文给了什么数字？",
+                a: "很多公司在输入超过上下文窗口时只保留最近的 token。截断后输入的开头变了，不再和之前缓存的前缀匹配。用 Company F 的真实 trace，截断让命中率从约 85% 降到 45%。这和 Build Hour 里“上下文工程与缓存冲突”是同一个道理。",
+              },
+              {
+                q: "路由器为什么需要查询 KV cache 位置的接口？LMCache 提供了什么？",
+                a: "路由器要把请求发给本地（比如 CPU 内存里）已有匹配前缀 KV cache 的实例，就得知道缓存在哪。LMCache 的 cache controller 维护一个 token pool，记录后端存了哪些 token；每个实例存入或淘汰时都会更新它，路由器等上层组件通过 lookup 查询。",
+              },
+            ],
+          },
         ],
       },
       {
         id: "c7",
         phase: "engine",
         title: "动手部署与压测",
-        ready: false,
+        ready: true,
         goal: "第一次在真实 GPU 上跑推理引擎，用数据验证前面学到的理论。",
-        outline: [
-          "租一张 GPU 跑 vLLM 或 SGLang（8B 模型）",
-          "测 TTFT / TPOT / 吞吐随并发的变化",
-          "开关 prefix cache、chunked prefill 做对比",
+        materials: [
+          {
+            type: "视频",
+            title: "[vLLM Office Hours #28] GuideLLM: Evaluate your LLM Deployments for Real-World Inference",
+            source: "vLLM Office Hours · Red Hat（Mark Kurtz、Jenny Yi）",
+            url: "https://www.youtube.com/watch?v=crwoAti-mOI&t=968s",
+            minutes: 25,
+            scope: "看 16:08 到 37:22，约 21 分钟。16:08 起讲部署时准确率、延迟、成本三者的取舍，以及怎样先定 SLO，再讲为什么压测要用接近真实的输入、输出长度。20:31 起是用 GuideLLM 选模型、选硬件的流程和适用场景。23:43 起介绍 GuideLLM 测哪些指标。26:44 起讲几种负载模式（synchronous、throughput、concurrent、constant、poisson、sweep）和典型数据集，并用一张 L40 上量化过的 Llama 3.1 8B 跑一次 sweep（32:37 起，512 个 prompt token、256 个输出 token）。33:52 起读结果表，找出 p99 TTFT 仍满足 SLO 的最大 RPS（约 10.69）。35:08 到 37:22 介绍各种输出格式和还在开发的 UI，可以快速看。开头 16 分钟是社区动态和 vLLM 介绍，37:22 以后是 GuideLLM 的内部设计和路线图，都可以跳过。视频里的工具是 GuideLLM，动手时用 vllm bench serve，两者的负载模式一一对应，对应关系见 Parameter Sweeps 一项的自测题。幻灯片链接在视频简介里。",
+            why: "GuideLLM 是 vLLM 项目下的压测工具，这一段由它的作者讲怎样压测推理服务：先定 SLO，再从低到高扫负载，最后从结果里读出容量。本周期的动手部分就是用 vllm bench 把这个流程做一遍。vLLM 文档也推荐用 GuideLLM 做生产环境的压测。",
+            selfTest: [
+              {
+                q: "为什么要先定 SLO 再压测？视频里聊天机器人和 RAG 的 SLO 分别是什么？",
+                a: "同一组压测数字，对一个应用合格，对另一个应用可能不合格，只有和目标比才有意义。视频里聊天机器人要求 99% 的请求 TTFT ≤ 200 ms、ITL ≤ 50 ms。RAG 更看重答案准确完整，放宽到 TTFT ≤ 300 ms、流式输出时 ITL ≤ 100 ms，整个请求 ≤ 3000 ms（99%）。",
+              },
+              {
+                q: "为什么压测用的输入、输出长度要接近真实业务？",
+                a: "prefill 偏算力受限，decode 偏显存带宽受限。输入长、输出短的负载和输入短、输出长的负载，压的是 GPU 的不同部分。用不真实的长度分布，性能和成本的估计都会偏，prefix caching、speculative decoding 这类优化的效果也会测不准。视频里聊天场景用的是 512 个 prompt token、256 个输出 token。",
+              },
+              {
+                q: "GuideLLM 的 sweep 是怎么跑的？它的结果怎样回答“一台机器能扛多少流量”？",
+                a: "先跑 synchronous（一次只发一个请求，得到最低负载下的延迟），再跑 throughput（所有请求同时发，得到最大吞吐），然后在两者之间等间隔取几个固定速率各跑一次。读结果时找 p99 TTFT 仍满足 SLO 的最高速率。例子里 SLO 是 TTFT < 200 ms，对应约 10.69 RPS，这就是单节点在 SLO 内的容量，可以用来算需要扩多少台。",
+              },
+            ],
+          },
+          {
+            type: "文章",
+            title: "Inside vLLM: Anatomy of a High-Throughput LLM Inference System（只读引擎构成和压测两节）",
+            source: "vLLM Blog · Aleksa Gordić，2025",
+            url: "https://vllm.ai/blog/2025-09-05-anatomy-of-vllm",
+            minutes: 20,
+            scope: "只读两部分，合计约 1500 词。第一部分从开头读到 “LLM Engine constructor” 一节结束，在 “Generate function” 之前停下，讲推理引擎由哪些组件构成，以及启动时 worker 做的三件事。第二部分是文末的 “Benchmarks and auto-tuning - latency vs throughput” 和 “How to benchmark in vLLM”。中间的 Generate function、Scheduler、chunked prefill、prefix caching、speculative decoding、多卡和分布式部署分别留给 C4、C5、C6、C8、C9。文章基于 2025 年 8 月的代码，有两处要按新版理解：一是 v0.34 在 CUDA 上默认用 extensible KV cache，先捕获 CUDA graph、做 warmup，再按实际剩余显存分配 KV cache，所以 gpu_memory_utilization 默认是 1.0（见 Optimization and Tuning）；二是文中说 vllm bench serve 会启动服务端、--max-concurrency 是服务端限制，这两点不对，它只是客户端，并发上限由客户端的 semaphore 控制。",
+            why: "术语表里的“推理引擎”在这里有具体的样子：请求从 API 进来，经过 scheduler、KV cache manager、model executor，再变成输出，启动日志的每一步都能对上。最后一节用 roofline 把 C3 的“decode 受带宽限制”翻译成压测时会看到的延迟和吞吐曲线。",
+            selfTest: [
+              {
+                q: "按这篇文章，一个推理引擎（以 vLLM 为例）由哪些部分组成？scheduler 和 KV cache manager 各管什么？",
+                a: "外层有 processor（校验、分词，把输入变成 EngineCoreRequest）、engine core 和 output processor（把结果变成用户看到的 RequestOutput）。engine core 里有 model executor（驱动 GPU 上的前向计算）、structured output manager 和 scheduler。scheduler 决定下一步哪些请求进入 batch，维护 waiting 和 running 两个队列，策略是 FCFS 或 priority。KV cache manager 在 scheduler 里面，维护一个空闲 KV block 池（free_block_queue），是 paged attention 的核心。",
+              },
+              {
+                q: "启动时每个 worker 做哪三件事？为什么 vllm serve 要等好几分钟才能接请求？",
+                a: "一是初始化设备：分配 GPU，检查 dtype 和显存。二是加载模型：建模型结构、加载权重，可选 torch.compile。三是初始化 KV cache：算出显存里能放多少个 KV block，分配并绑定到各个 attention 层，再为若干个 batch size 捕获 CUDA graph（加了 --enforce-eager 就不捕获）。下载权重、编译和捕获 CUDA graph 都要时间。",
+              },
+              {
+                q: "用文中的公式算：Llama 3.1 8B（32 层、8 个 KV 头、head_dim 128、BF16）一个 KV block 有多大？每个 token 呢？",
+                a: "文中给的是每层一个 block 的大小：2（K 和 V）× block_size（默认 16）× num_kv_heads × head_size × 每个数的字节数 = 2 × 16 × 8 × 128 × 2 = 65,536 字节，即 64 KiB。乘以 32 层是 2 MiB，除以 16 个 token 就是每个 token 128 KiB，和 C3 从 Llama 3 论文算出的结果一样。（这是我按文中公式算的。）",
+              },
+              {
+                q: "文中的 roofline 模型怎样解释“batch 变大，吞吐上升，ITL 也上升”？结合 C3，在 H100 上大约多大的 batch 会转为算力受限？",
+                a: "batch 小于饱和点 B_sat 时，每一步的时间主要花在从 HBM 读权重上，算 1 个 token 和 10 个 token 用时差不多，所以 ITL 几乎不变，吞吐随 batch 近似线性增长。超过 B_sat 后 kernel 变成算力受限，每一步的时间随 B 增长，ITL 上升，吞吐不再明显增加。文章假设序列较短、读权重为主。按 C3，矩阵乘的 intensity 约等于 B，H100 的临界值约 295，所以只看权重时 B_sat 在几百的量级。序列很长时每一步还要读大量 KV cache，这部分不随 batch 摊薄，曲线会更早变平（后一句是结合 C3 的推论）。",
+              },
+              {
+                q: "按同样的思路估算：在 H100 SXM 上用 Llama 3.1 8B，并发为 1 时 TPOT 的理论下限是多少？实测会更高还是更低？",
+                a: "下面是我按 C3 的方法算的。batch = 1 时，每生成一个 token 都要把约 16.1 GB 的权重读一遍，H100 SXM 带宽约 3.35 TB/s，16.1 ÷ 3350 秒 ≈ 4.8 ms，这是下限。实测会更高，因为还要读 KV cache，还有 kernel 启动和调度的开销。带宽更低的卡（比如 PCIe 版 H100、A100）下限更高。并发为 1 的那一轮压测，就是用来对照这个数的。",
+              },
+              {
+                q: "TTFT、ITL、TPOT、E2E latency、throughput、goodput 分别是什么？为什么做容量规划时 goodput 比 throughput 更有用？",
+                a: "TTFT 是从提交请求到收到第一个输出 token。ITL 是相邻两个 token 的间隔。TPOT 是一个请求里所有输出 token 的平均 ITL。E2E latency 是从提交到收到最后一个 token，等于 TTFT 加上所有 ITL。throughput 是每秒处理的 token 数或请求数。goodput 只统计满足 SLO（比如最大 TTFT、TPOT 或 E2E）的请求。吞吐可以靠堆高并发继续往上推，但超出 SLO 的请求对用户没有价值，goodput 直接回答“在 SLO 之内能扛多少”。",
+              },
+            ],
+          },
+          {
+            type: "视频",
+            title: "Serving LLMs Efficiently with vLLM – Part II（DeepLearning.AI 短课 Fast & Efficient LLM Inference with vLLM 的一节）",
+            source: "DeepLearning.AI × Red Hat · Cedric Clyburn",
+            url: "https://learn.deeplearning.ai/courses/fast-and-efficient-llm-inference-with-vllm/lesson/2fnalo/serving-llms-efficiently-with-vllm-%E2%80%93-part-ii",
+            minutes: 7,
+            optional: true,
+            scope: "整节 7 分钟，要免费注册 DeepLearning.AI 账号（选 Access as Audit）。动手之前想先看别人操作一遍再看：讲 vllm serve 命令里各参数的含义，用 OpenAI 客户端发请求，从 /metrics 读 running、waiting、KV cache 使用率，同时发 5 个请求观察 continuous batching，再用同一个 system prompt 观察 prefix cache 计数。课里说 --max-model-len 用来预先确定 KV cache block 池的大小，这个说法不准确：v0.34 的 KV cache 按启动后实际剩余的显存分配（见 Optimization and Tuning），--max-model-len 只限制单个请求的长度。同一门课的 Part I 讲 continuous batching、PagedAttention 和 prefix caching 的原理，留给 C4 到 C6；“Measuring What Matters” 一节和上面的 Office Hours 内容重复，不用看。",
+            why: "Red Hat 讲师用一个跑着的 vLLM 服务演示 /metrics 怎么随请求变化，正好是本周期要做的监控部分的预演。时间很短，不想注册可以直接跳过。",
+            selfTest: [
+              {
+                q: "课里从 /metrics 读了哪些指标？同时发 5 个请求时看到了什么？",
+                a: "读了正在运行和正在排队的请求数、KV cache 使用率，以及累计的 prompt token 和 generation token 数。同时发 5 个请求时，5 个请求都在 running 里被 continuous batching 一起处理，总耗时比一个个发更短。",
+              },
+              {
+                q: "课里怎样验证 prefix caching 在起作用？",
+                a: "用同一个 system prompt 发 5 个不同的问题，在请求前后读 /metrics 里 prefix cache 的查询计数，从 235 涨到 550，说明 vLLM 在查找并复用共享前缀的 KV cache。课里也提到，prompt 很短时节省的时间看不出来，长 system prompt 或 few-shot 示例才明显。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "Runpod GPU Cloud Pricing（租卡）",
+            source: "Runpod",
+            url: "https://www.runpod.io/pricing",
+            minutes: 5,
+            optional: true,
+            scope: "只看 Pods 部分的单卡价格，按秒计费。页面 2026-11-26 更新时的按需价格：H100 PCIe 80 GB 约 $2.89/小时，H100 SXM 80 GB 约 $4.39/小时，A100 SXM 80 GB 约 $2.19/小时，L40S 48 GB 约 $1.09/小时，L4 24 GB 约 $0.69/小时，以租用时页面为准。本周期的实验租一张 80 GB 卡跑 3 到 4 小时，按这个价格大约 7 到 18 美元，A100 最便宜，H100 SXM 最贵。用完记得停掉 Pod，停机后磁盘还会收费。Serverless 和 Clusters 部分不用看。",
+            why: "按秒计费、能直接拿到带 GPU 的容器，适合只用几个小时的实验。选卡的道理用 C3 的显存和带宽估算就能说清楚，见下面的自测题。",
+            selfTest: [
+              {
+                q: "8B 模型 BF16 推理，为什么推荐租 80 GB 或 48 GB 的卡，而不是最便宜的 24 GB 卡？",
+                a: "下面是我的估算。Llama 3.1 8B 有 8,030,261,248 个参数（Hugging Face 模型页的数字），BF16 权重约 16.1 GB，每个 token 的 KV cache 是 128 KiB。80 GB 的卡去掉权重和几 GB 的激活、CUDA graph 开销，约剩 60 GB 给 KV cache，约 45 万个 token。48 GB 的 L40S 约剩 25 到 30 GB。24 GB 的卡只剩几 GB，并发稍高 KV cache 就满了，扫不出完整的吞吐曲线，而且默认的最大长度 131072 都放不下，必须调小 --max-model-len。",
+              },
+              {
+                q: "同样是 80 GB，H100 和 A100 测出来的 TPOT 会一样吗？",
+                a: "不会。decode 受显存带宽限制，并发低时 TPOT 的下限约等于权重字节数除以显存带宽（C3 的结论）。带宽高的卡 TPOT 更低，所以记录结果时要写清楚用的是哪张卡，是 SXM 还是 PCIe 版本。另外，vLLM 在 H100 和 A100 上的 --max-num-seqs、--max-num-batched-tokens 默认值也不同（见 Engine Arguments 一项）。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "vLLM Quickstart（安装与 Online Serving）",
+            source: "vLLM 官方文档（stable，v0.34.0）",
+            url: "https://docs.vllm.ai/en/stable/getting_started/quickstart/",
+            minutes: 15,
+            scope: "边装边读，约 15 分钟。读 Prerequisites、Installation 的 NVIDIA CUDA 标签和 Online Serving 一节，跳过 Offline Batched Inference。文档描述的是 2026-11-16 发布的 v0.34.0。模型用 meta-llama/Llama-3.1-8B-Instruct，需要先在 Hugging Face 申请访问并设置 HF_TOKEN。不想等审批就用 vLLM 压测文档示例里的 NousResearch/Hermes-3-Llama-3.1-8B，结构和 Llama 3.1 8B 完全相同，不用申请。启动命令：vllm serve <模型名> --max-model-len 8192，然后 curl http://localhost:8000/v1/models 确认服务已经起来。启动日志里找 “GPU KV cache size: … tokens, Maximum concurrency for 8,192 tokens per request: …x” 这一行，后面解释压测结果都要用到它。",
+            why: "官方给的最短路径：装好 vLLM，起一个 OpenAI 兼容的服务，用 curl 或 openai SDK 发请求。后面的压测客户端打的就是这个接口。",
+            selfTest: [
+              {
+                q: "vllm serve 起来的服务提供什么接口？你的应用要怎样改才能从 OpenAI 切到它？",
+                a: "它实现了 OpenAI API 协议，默认监听 http://localhost:8000，一次服务一个模型，提供 /v1/models、/v1/completions、/v1/chat/completions 等接口。应用代码基本不用改，用 openai Python 包时把 base_url 改成 http://localhost:8000/v1 即可。需要鉴权时可以用 --api-key 或环境变量 VLLM_API_KEY。",
+              },
+              {
+                q: "默认情况下服务端的采样参数从哪里来？做对比压测时要注意什么？",
+                a: "默认会应用 Hugging Face 模型仓库里的 generation_config.json，模型作者推荐的采样参数会覆盖 vLLM 自己的默认值；不想这样就加 --generation-config vllm。做对比时，除了要比较的那个开关，几轮压测的服务端配置和采样参数要保持一致，否则数字不可比。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "Engine Arguments（vllm serve 参数参考）",
+            source: "vLLM 官方文档（stable，v0.34.0）",
+            url: "https://docs.vllm.ai/en/stable/configuration/engine_args/",
+            minutes: 10,
+            scope: "页面很长，只用 Ctrl+F 查这几个参数：--max-model-len、--gpu-memory-utilization、--enable-extensible-kv-cache、--max-num-seqs、--max-num-batched-tokens、--enable-prefix-caching / --disable-prefix-caching、--enable-chunked-prefill / --disable-chunked-prefill、--block-size、--enforce-eager。v0.34 里关掉开关的正式写法是 --disable-xxx，旧写法 --no-enable-xxx 仍然能用。--max-num-seqs 和 --max-num-batched-tokens 的默认值随 GPU 变化（见 v0.34.0 源码 vllm/engine/arg_utils.py 的 get_batch_defaults）：显存 ≥ 70 GB 且不是 A100 的卡（如 H100）上，vllm serve 默认每步 8192 个 token、1024 个序列；A100 和显存更小的卡是 2048、256。实际值以启动日志打印的配置为准。",
+            why: "把 C3 到 C6 的概念对到真实的开关上：batch 上限、每步的 token 预算、KV cache 显存、prefix caching、chunked prefill。压测时改的就是这几个参数。",
+            selfTest: [
+              {
+                q: "这几个参数分别对应前面学过的什么概念：--max-num-seqs、--max-num-batched-tokens、--gpu-memory-utilization、--block-size、--enable-prefix-caching、--enable-chunked-prefill？",
+                a: "--max-num-seqs 是一步里最多处理多少个序列，也就是 decode batch 的上限（C3、C4）。--max-num-batched-tokens 是一步里最多处理多少个 token，prefill 的分块和 decode 共用这个预算（C4 的 chunked prefill）。--gpu-memory-utilization 是这个实例能用的显存比例，扣掉权重和激活后剩下的给 KV cache。--block-size 是一个 KV cache block 放多少个 token（C5 的分页）。--enable-prefix-caching 对应 C6 的前缀缓存，--enable-chunked-prefill 对应 C4 的 chunked prefill。",
+              },
+              {
+                q: "v0.34 在 CUDA 上 --gpu-memory-utilization 默认是多少？什么情况下才需要调低？",
+                a: "不设时，在启用 extensible KV cache（CUDA 和 ROCm 上的默认）的情况下是 1.0，KV cache 按实际测到的空闲显存分配；不启用时是 0.92。只有当有 vLLM 测不到的显存占用时才需要调低，比如同一张卡上还有别的进程、CPU 和 GPU 共用内存的设备、强化学习里更新权重用的缓冲区、自己分配显存缓冲区的 KV connector。调低会直接减少 KV cache。",
+              },
+              {
+                q: "--max-model-len 管什么？在 24 GB 的卡上用默认参数起 Llama 3.1 8B 会怎样？",
+                a: "它是单个请求 prompt 加输出的最大长度。不设时从模型配置里读，设成 -1 或 auto 会自动选能放进显存的最大长度。下面是我的估算：Llama 3.1 8B 的配置里最大长度是 131072，每个 token 的 KV cache 128 KiB，一个满长度请求就要 16 GiB。24 GB 的卡放完约 16 GB 权重只剩几 GB，放不下，启动时会报错并给出估计能支持的最大长度（v0.34.0 源码 kv_cache_planning.py）。所以要加 --max-model-len 8192 之类，每个请求最多 1 GiB。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "Optimization and Tuning",
+            source: "vLLM 官方文档（stable，v0.34.0）",
+            url: "https://docs.vllm.ai/en/stable/configuration/optimization/",
+            minutes: 15,
+            scope: "读 GPU Memory Utilization、Preemption、Chunked Prefill（含 Performance Tuning with Chunked Prefill）三节，约 15 分钟。开头的 Optimization Levels 和 Faster Startup 扫一眼，记住 --enforce-eager 能加快启动，但会拖慢稳态下的 decode。后面的并行策略、NUMA 绑定等留给 C9。做 chunked prefill 对比时注意：v0.34.0 源码里，对支持 chunked prefill 的生成模型手动加 --disable-chunked-prefill 会打印一条警告，说这不是官方支持的用法，可能崩溃或输出错误。更稳妥的做法是保持开启，只改 --max-num-batched-tokens（比如 2048 对比 16384），文档就把它当作调这个取舍的旋钮。",
+            why: "这一页把 C4、C5 讲的调度和显存理论落到 V1 的实际默认值上：chunked prefill 默认开启、decode 优先，抢占默认用 recompute。读完就知道开关某个功能后，压测数据应该往哪个方向变。",
+            selfTest: [
+              {
+                q: "V1 开启 chunked prefill 后，一步里怎样安排 prefill 和 decode？这对 ITL 和 GPU 利用率各有什么好处？",
+                a: "decode 优先：先把所有等待中的 decode 请求放进 batch，max_num_batched_tokens 还有剩余时再安排 prefill，放不下的 prefill 自动切块。好处一是 decode 不会被长 prefill 堵住，ITL 更好；二是把算力受限的 prefill 和带宽受限的 decode 放进同一个 batch，GPU 利用得更充分。",
+              },
+              {
+                q: "--max-num-batched-tokens 调小和调大分别会怎样？如果把它设成和 max_model_len 一样呢？",
+                a: "调小（比如 2048）ITL 更好，因为拖慢 decode 的 prefill 更少。调大 TTFT 更好，因为一步能处理更多 prefill token。追求吞吐时文档建议设到 8192 以上，尤其是大 GPU 上的小模型。设成和 max_model_len 一样，基本等于 V0 的默认调度，只是仍然 decode 优先。",
+              },
+              {
+                q: "如果关掉 chunked prefill，再用长 prompt 加持续到达的请求压测，预期 TTFT 和 ITL 怎样变？",
+                a: "关掉后，长 prompt 的 prefill 要在一步里做完，而且 max_num_batched_tokens 必须大于 max_model_len，否则启动时可能崩溃。这一步会很长，正在 decode 的其他请求只能等着，ITL（尤其 p99）会出现明显的尖峰；长 prompt 自己的 TTFT 可能反而变好。这是上一题“预算越大 TTFT 越好、ITL 越差”推到极端的情况。",
+              },
+              {
+                q: "什么是 preemption？V1 默认怎样处理？压测中频繁出现 preemption 该怎么办？",
+                a: "KV cache 不够放下 batch 里所有请求时，vLLM 会抢占一部分请求，释放它们的 KV cache，等空间够了再重新计算。V1 默认用 RECOMPUTE 而不是 SWAP，因为在 V1 架构下重算的开销更低。抢占会拉高端到端延迟。对策是：不设或调高 gpu_memory_utilization，调低 max_num_seqs 或 max_num_batched_tokens，或者加大 tensor parallel、pipeline parallel。抢占次数可以从 Prometheus 指标里看到。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "Production Metrics（/metrics 端点）",
+            source: "vLLM 官方文档（stable，v0.34.0）",
+            url: "https://docs.vllm.ai/en/stable/usage/metrics/",
+            minutes: 10,
+            scope: "读开头和 General Metrics 表，约 10 分钟。后面 speculative decoding、NIXL、HiSparse、CPU offload、MFU 的指标都跳过。压测时另开一个终端，每隔一两秒执行一次 curl -s localhost:8000/metrics | grep -E 'kv_cache_usage_perc|num_requests_(running|waiting)|num_preemptions|prefix_cache_(hits|queries)'，看这些数随并发怎样变化。",
+            why: "压测客户端只能看到延迟和吞吐，/metrics 能告诉你服务端为什么变慢：KV cache 满没满、有多少请求在排队、有没有被抢占、prefix cache 命中了多少。C11 讲生产监控时还会用到同一组指标。",
+            selfTest: [
+              {
+                q: "并发加到吞吐不再上涨时，怎样用 /metrics 判断是不是 KV cache 显存不够了？",
+                a: "看三个指标：vllm:kv_cache_usage_perc 是否接近 1（1 表示 100%），vllm:num_requests_waiting 是否一直大于 0 而 vllm:num_requests_running 不再增加，vllm:num_preemptions 是否在涨。三者同时出现，说明 KV cache 装不下更多请求，多出来的并发只能排队，TTFT 会快速上升。如果 KV 使用率不高，running 却正好等于 --max-num-seqs，那卡住的是 batch 上限（这一句是我的推论）。",
+              },
+              {
+                q: "怎样用 /metrics 算 prefix cache 的命中率？",
+                a: "vllm:prefix_cache_queries 是查询过的 token 数，vllm:prefix_cache_hits 是命中的 token 数，两个都是累计计数器。压测前后各读一次，两个差值相除就是这段时间按 token 算的命中率。",
+              },
+              {
+                q: "vllm:iteration_tokens_total 和 vllm:num_requests_running 分别反映什么？",
+                a: "前者是每个 engine step 处理了多少个 token 的直方图，可以看出每一步离 --max-num-batched-tokens 的预算还有多远。后者是正在模型 batch 里执行的请求数，也就是当前 batch 里有多少个请求，压测时可以直接和 --max-concurrency、--max-num-seqs 对照。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "Benchmark CLI（vllm bench serve）",
+            source: "vLLM 官方文档（stable，v0.34.0）",
+            url: "https://docs.vllm.ai/en/stable/benchmarking/cli/",
+            minutes: 30,
+            scope: "约 30 分钟。读页首的 Tip 和 Dataset Overview 表，然后展开 “Online Benchmark”：示例命令和输出、关于 prefix cache 的 Warning、Understanding the Latency Metrics、Saving Server-Side Per-Request Metrics、Load Pattern Configuration（重点）。再展开 “Prefix Caching Benchmark”，只看 Prefix Repetition Dataset。多模态、结构化输出、speculative decoding、embedding 等部分跳过。每个参数的含义和默认值查 vllm bench serve 的参考页 docs.vllm.ai/en/stable/cli/bench/serve/，--goodput ttft:500 tpot:50 这样的 SLO 参数也在那里，打开后结果里会多一行 Request goodput。扫并发的一个起点：--dataset-name random --random-input-len 1024 --random-output-len 256 --ignore-eos --request-rate inf --max-concurrency N（N 取 1、2、4 … 256），--num-prompts 取并发数的 10 倍左右，加上 --percentile-metrics ttft,tpot,itl,e2el --metric-percentiles 50,99 --save-result，每一轮换一个 --seed。",
+            why: "vLLM 自带的压测客户端，本周期的曲线都用它来测。这一页最有用的是指标的精确定义和负载模式的说明，读完就知道每个数是在哪里测的、该用哪种负载。",
+            selfTest: [
+              {
+                q: "vllm bench serve 里 TTFT、ITL、TPOT 分别怎样测？为什么普通解码时 ITL 和 TPOT 差不多，开了 speculative decoding 就不一样？",
+                a: "三者都在客户端测。TTFT 是从发出请求到收到第一段流式输出。ITL 是相邻两段流式输出的间隔，所有请求的间隔放在一起统计。TPOT 每个请求算一次：（端到端延迟 − TTFT）÷（输出 token 数 − 1），再在请求之间汇总。普通解码时一段输出通常只有一个 token，所以两者接近。speculative decoding 一段输出可能带多个 token，ITL 只记段与段之间的间隔，TPOT 则平摊到每个 token 上。文档的例子里 ITL 是 40 ms，TPOT 是（180 − 100）÷（5 − 1）= 20 ms/token。",
+              },
+              {
+                q: "--request-rate 和 --max-concurrency 有什么区别？两个一起设会怎样？生产压测最常用哪种组合？",
+                a: "--request-rate 控制发请求的速率，默认 inf，即开始时一次全部发出；有限值时按 Poisson 或 gamma 分布生成到达时间。--max-concurrency 限制同时在途的请求数，模拟网关的并发上限。两个一起设时，如果服务端处理不过来，实际速率会低于设定值。文档说最常用的是 Maximum Throughput 模式：--request-rate inf 加 --max-concurrency N，模拟用户需求无限、网关限制并发，系统一直跑在并发上限上。设了并发上限时，可以把 client_queue_time 加进 --percentile-metrics，看请求在客户端排了多久。",
+              },
+              {
+                q: "不加任何负载参数直接跑 vllm bench serve，测的是什么？这时的 TTFT 有什么问题？",
+                a: "默认是 random 数据集（输入 1024、输出 128 个 token）、1000 个请求、--request-rate inf、不限并发，所以 1000 个请求在第 0 秒同时发出，测的是最大吞吐。这时大部分请求的 TTFT 主要是在服务端排队、等前面的 prefill，并不代表正常负载下用户的体验。要看延迟，就用 --max-concurrency 或有限的 --request-rate。",
+              },
+              {
+                q: "为什么对同一个服务连跑两次同样的压测，第二次吞吐会变高？怎样避免？",
+                a: "第一次的 prompt 还留在 prefix cache 里，第二次能直接复用，吞吐被抬高。random 数据集在 --seed 固定时是可复现的，而 --seed 默认是 0，所以每次生成的 prompt 都一样。办法是每轮换一个 --seed、重置或重启服务，或者用会在每轮之间清缓存的 vllm bench sweep serve。",
+              },
+              {
+                q: "启动日志里的 “Maximum concurrency for 8,192 tokens per request: X” 是怎么算的？压测时怎样用？",
+                a: "它等于 KV cache 能放的总 token 数除以 max_model_len，是每个请求都用满最大长度时理论上能同时跑的请求数。文档建议做容量规划时把 --max-concurrency 设在这个值的 80% 到 90%，做 SLA 验证时直接用这个值。实际请求通常比 max_model_len 短，能同时跑的请求会更多（这半句是我的补充）。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "Parameter Sweeps（vllm bench sweep）",
+            source: "vLLM 官方文档（stable，v0.34.0）",
+            url: "https://docs.vllm.ai/en/stable/benchmarking/sweeps/",
+            minutes: 10,
+            scope: "读 Online Benchmark（Basic、Workload Explorer）和 Visualization（Basic、Pareto chart），Startup Benchmark 跳过。vllm bench sweep serve_workload --workload-var max_concurrency 一条命令就能跑出一条并发曲线。--serve-params 可以一次比较多组服务端配置，比如开关 prefix caching、不同的 max_num_batched_tokens，它在每两轮压测之间调用 /reset_*_cache 清缓存（v0.34.0 源码里，它启动服务时会设 VLLM_SERVER_DEV_MODE=1，否则这些接口不存在）。最后用 vllm bench sweep plot 和 plot_pareto 出图。",
+            why: "手工一轮轮改并发，容易漏点，也容易忘记清缓存。这个命令把起服务、扫负载、清缓存、画图串在一起，正好产出本周期要的几条曲线。",
+            selfTest: [
+              {
+                q: "serve_workload 怎样选要测的负载点？为什么文档更推荐用 max_concurrency 而不是 request_rate 作为变量？",
+                a: "先一次只发一个请求（串行，延迟和吞吐都最低），再把所有请求一次发出（延迟和吞吐都最高），估出第二步对应的负载值，然后在两者之间均匀取剩下的点。max_concurrency 直接控制压到引擎上的负载，结果更可靠；默认用 request_rate 只是为了和 GuideLLM 的行为一致。",
+              },
+              {
+                q: "文档给的三张图（TTFT 对并发、吞吐对并发、TTFT 对吞吐）预期是什么形状？用 C3 的理论解释。",
+                a: "文档写的是：负载增加时延迟上升，吞吐逐渐饱和，两者之间有取舍。用 C3 解释：decode 受显存带宽限制，每一步主要在读权重，batch 变大时每一步的时间几乎不变，所以低并发时吞吐随并发近似线性增长，TPOT 基本平稳。之后会撞上三种上限之一：算力（intensity 约等于 batch，H100 的临界值约 295）、KV cache 显存（放不下更多请求，开始排队甚至抢占）、--max-num-seqs。撞上以后吞吐变平，多出来的并发只能排队，TTFT 急剧上升，TPOT 也逐渐变差。",
+              },
+              {
+                q: "Pareto 图的横轴和纵轴是什么？它说明了什么取舍？",
+                a: "横轴是每个用户的速度 tokens/s/user，等于输出吞吐除以并发数；纵轴是每张 GPU 的吞吐 tokens/s/GPU，等于输出吞吐除以 GPU 数。并发或 batch 越大，GPU 利用越充分，但每个用户越慢；并发越小，用户越快，GPU 却没被用满。Pareto 前沿是所有配置里最好的那些组合。",
+              },
+              {
+                q: "Office Hours 视频里 GuideLLM 的 synchronous、concurrent、poisson、sweep 分别对应 vllm bench 的什么用法？",
+                a: "synchronous（一次一个请求）相当于 --max-concurrency 1。concurrent（固定 N 路并发）相当于 --request-rate inf --max-concurrency N。poisson 相当于有限的 --request-rate，因为 --burstiness 默认是 1，就是 Poisson 到达。sweep 对应 vllm bench sweep serve_workload，文档说它就是 GuideLLM --profile sweep 的对应物。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "Automatic Prefix Caching",
+            source: "vLLM 官方文档（stable，v0.34.0）",
+            url: "https://docs.vllm.ai/en/stable/features/automatic_prefix_caching/",
+            minutes: 5,
+            scope: "读 Introduction、Example workloads 和 Limits，Hybrid Mamba 部分跳过，原理在 C6 讲。文档写“设 enable_prefix_caching=True 来开启”，但 V1 对 Llama 这类标准 decoder 模型默认就是开着的（v0.34.0 源码 arg_utils.py），所以对比实验要做的是关掉它。做法：用 Benchmark CLI 页 Prefix Repetition Dataset 的命令作为负载，服务端一次用默认配置，一次加 --disable-prefix-caching，各跑一遍，同时记录 /metrics 里的 prefix_cache_hits 和 prefix_cache_queries。手动对比时两轮之间要重启服务，或者用 VLLM_SERVER_DEV_MODE=1 启动，再 curl -X POST localhost:8000/reset_prefix_cache 清缓存（这个接口只能在开发环境用）。",
+            why: "这一页的 Limits 一节直接说明关掉 prefix caching 后哪些数会变、哪些不会，可以先预测实验结果再去验证。",
+            selfTest: [
+              {
+                q: "在 prefix_repetition 负载上关掉 prefix caching，预期 TTFT、TPOT 和吞吐怎样变？换成没有共享前缀的 random 负载呢？",
+                a: "APC 只缩短 prefill 的时间，不缩短生成新 token 的时间。所以有共享前缀时，关掉后每个请求都要重算前缀，TTFT 上升、吞吐下降，TPOT 基本不变。random 负载没有共享前缀，开不开差别不大，文档说 APC 一般不会降低 vLLM 的性能。注意 random 数据集用同一个 --seed 连跑两遍时，第二遍也会命中缓存（见 Benchmark CLI 页的警告）。",
+              },
+              {
+                q: "什么场景下 prefix caching 收益最大？什么场景基本没用？",
+                a: "收益大的场景是反复针对同一份长文档提问，以及多轮对话，因为每轮都带着前面的历史。基本没用的场景是大部分时间花在生成长回答上，或者新请求和已有请求没有共同的前缀。",
+              },
+            ],
+          },
+          {
+            type: "文章",
+            title: "LLM Inference Benchmarking: Fundamental Concepts",
+            source: "NVIDIA Technical Blog · Vinh Nguyen 等，2025",
+            url: "https://developer.nvidia.com/blog/llm-benchmarking-fundamental-concepts/",
+            minutes: 20,
+            optional: true,
+            scope: "读 “LLM inference metrics” 和 “Benchmarking parameters and best practices” 两部分，约 20 分钟。文中的工具是 NVIDIA 的 GenAI-Perf，指标定义和 vLLM 的略有不同，比如它把 ITL 和 TPOT 当成同一个东西，以 vLLM 文档的定义为准。想把并发和请求速率的区别、并发该扫到多大想得更清楚时再读。",
+            why: "对 vllm bench 文档的补充：解释了为什么推荐按并发控制负载、并发应该扫到多大，以及系统吞吐和每用户速度为什么反向变化。",
+            selfTest: [
+              {
+                q: "为什么文章建议用并发数而不是请求速率来控制压测负载？",
+                a: "按速率发请求时，如果每秒请求数超过系统吞吐，在途请求会无限增长，延迟没有上界。按并发数控制时，系统里始终正好有 N 个请求，一个完成就补一个，负载是确定的。",
+              },
+              {
+                q: "并发应该扫到多大？为什么？",
+                a: "从 1 扫到略大于引擎的最大 batch size。并发超过最大 batch size 乘以副本数后，多出来的请求只能排队，TTFT 会因为排队而上升。所以吞吐一般在最大 batch size 附近饱和，而延迟会继续上升。",
+              },
+              {
+                q: "系统的总 TPS 和每个用户的 TPS 随并发怎样变化？为什么压测时要设 ignore_eos？",
+                a: "并发增加时，系统总 TPS 上升直到饱和，之后可能下降。每个用户的 TPS 等于输出长度除以端到端延迟，输出越长越接近 1/ITL，并发增加时它下降。ignore_eos 让模型一直生成到 max_tokens，输出长度固定，测量结果才一致。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "SGLang Bench Serving Guide（可选：用 SGLang 做同样的实验）",
+            source: "SGLang 官方文档",
+            url: "https://docs.sglang.io/docs/developer_guide/bench_serving",
+            minutes: 15,
+            optional: true,
+            scope: "只在想用 SGLang 代替 vLLM，或想拿两个引擎对比时读，约 15 分钟。读 Quick start、Datasets、Rate, concurrency, and streaming、Metrics explained、Goodput 几节。注意压测脚本已经从旧的 python3 -m sglang.bench_serving 改名为 python3 -m sglang.benchmark.serving，网上的旧教程还在用旧名字。它也能用 --backend vllm 去压 vLLM 的服务。",
+            why: "SGLang 是另一个主流推理引擎，C6 讲的 RadixAttention 就来自它。这个脚本和 vllm bench serve 的参数、指标基本一一对应，换引擎时不用重新学一套。",
+            selfTest: [
+              {
+                q: "用 SGLang 做同样的实验，起服务和压测的命令分别是什么？怎样关掉它的前缀缓存？",
+                a: "起服务用 python3 -m sglang.launch_server --model-path meta-llama/Llama-3.1-8B-Instruct，文档示例的端口是 30000。压测用 python3 -m sglang.benchmark.serving --backend sglang --port 30000 …，--request-rate 和 --max-concurrency 的含义和 vLLM 一样。启动时加 --disable-radix-cache 关掉前缀缓存，有共享前缀的负载用 --dataset-name generated-shared-prefix。",
+              },
+              {
+                q: "文档说扫请求速率时，throughput 和 goodput 的曲线有什么不同？",
+                a: "过载时 throughput 会继续上升或者变平，goodput 则先升到峰值再下降。goodput 达到峰值的那个速率，就是这个部署在 SLO 之内能扛住的最高速率。",
+              },
+              {
+                q: "用这个脚本打 vLLM 服务时，--flush-cache 需要什么前提？",
+                a: "它在 warmup 之后调用 vLLM 的 /reset_prefix_cache，这个接口只有在服务端以 VLLM_SERVER_DEV_MODE=1 启动时才存在。没有这个环境变量时压测会直接报错，而不是悄悄在热缓存上测。",
+              },
+            ],
+          },
         ],
       },
       {
         id: "c8",
         phase: "engine",
         title: "加速技术",
-        ready: false,
+        ready: true,
         goal: "掌握主流推理加速技术的原理和取舍，做到面试时能讲清楚“什么时候用、代价是什么”。",
-        outline: [
-          "量化：FP8 / INT4、AWQ / GPTQ",
-          "speculative decoding",
-          "FlashAttention",
+        materials: [
+          {
+            type: "视频",
+            title: "Stanford CS336 Spring 2025 · Lecture 5: GPUs",
+            source: "Stanford CS336 · Tatsunori Hashimoto",
+            url: "https://www.youtube.com/watch?v=6OBtO9niT00&t=381s",
+            minutes: 55,
+            scope: "分两段看，共约 55 分钟。第一段 6:21 到 53:06：CPU 和 GPU 的设计目标（一个追求延迟，一个追求吞吐）、SM 和 block / warp / thread 执行模型、显存层级（SM 里的 shared memory 快，L2 和 global memory 也就是 HBM 慢一个数量级）、矩阵乘法为什么特别快、算力为什么比显存带宽涨得快得多；然后是让 GPU 跑快的几招：避免 warp 内分支、低精度、算子融合（kernel fusion）、重计算、合并访存（memory coalescing）、分块（tiling）。其中 16:34 到 19:13 讲 TPU，可以跳过。53:06 到 1:03:16 讲 tile 大小、对齐和 wave quantization 等矩阵乘法调优细节，跳过。第二段 1:03:16 到 1:14:14，约 11 分钟：先总结这些招数的共同目标是减少 HBM 读写，再把它们组合成 FlashAttention，讲分块、online softmax 和反向传播时的重计算。",
+            why: "CS336 讲 GPU 硬件的一课。kernel、kernel fusion、HBM 和 SRAM 这些概念，是理解量化 kernel 和 FlashAttention 的基础。最后十分钟用前面讲过的招数一步步拼出 FlashAttention，比单独看 FlashAttention 的讲解更容易懂。思路和 C3 的 roofline、arithmetic intensity 一脉相承。",
+            selfTest: [
+              {
+                q: "SM、block、warp、thread 是什么关系？为什么同一个 block 内交换数据便宜，跨 block 就贵？",
+                a: "GPU 由很多个 SM（streaming multiprocessor）组成。一次计算被切成很多 block，每个 block 分给一个 SM 执行；block 里的 thread 每 32 个连续编号的一组构成一个 warp，同一个 warp 同时执行同一条指令，只是处理的数据不同。同一个 block 的 thread 可以通过 SM 里的 shared memory 交换数据；跨 block 的数据只能写到 global memory（也就是 HBM）再读出来，慢得多。",
+              },
+              {
+                q: "课上说访问 SM 内的存储和访问 L2 / global memory 各要多少个时钟周期？为什么说现在的瓶颈多半在显存，而不是算力？",
+                a: "SM 内的 L1 和 shared memory 大约 20 个时钟周期，L2 和 global memory 大约 200 到 300 个，差一个数量级。课上的图里，从 GDDR 到 HBM2E，显存带宽涨了约 100 倍，而矩阵乘法算力的曲线从 1 涨到了约 100,000。算力涨得远比带宽快，所以在 H100 这类卡上，更常见的是数据搬不过来，而不是算不过来。",
+              },
+              {
+                q: "低精度为什么能加速受带宽限制的操作？用课上 ReLU 的例子说明。混合精度矩阵乘法里哪一步保留 FP32？",
+                a: "对 n 个数做 ReLU，FP32 时每个元素读 4 字节、写 4 字节，每做一次运算要搬 8 字节；换成 FP16，运算量不变，字节数减半，相当于白得一倍带宽。混合精度矩阵乘法的输入是 16 位，部分和用 FP32 累加器累加，结果是 FP32，需要的话再降回 16 位。后面讲的权重量化是同一个道理：位数越少，要搬的字节越少。",
+              },
+              {
+                q: "什么是 kernel fusion？课上 sin²x + cos²x 的例子里，不融合要启动几个 kernel？重计算是用什么换什么？",
+                a: "不融合时，PyTorch 为 sin、cos、两次平方和最后的相加各启动一个 CUDA kernel，共 5 个，每个都从 global memory 读输入、再把结果写回去。融合后只有一个 kernel：读一次 x，在片上算完全部步骤，只写回最终结果。torch.compile 能自动做这类简单的融合。重计算是用算力换带宽：三个 sigmoid 叠加的例子里，前向不存中间结果，反向时现算，显存读写从 8 次降到 5 次。带宽不够、算力有富余时很划算。",
+              },
+              {
+                q: "分块（tiling）为什么能减少 global memory 的读取？tile 大小受什么限制？",
+                a: "N × N 的矩阵乘法不分块时，每个输入元素要从 global memory 读 N 次。分块后先把 T × T 的 tile 读进 shared memory 反复使用，每个元素只需从 global memory 读 N/T 次，读取量降为原来的 1/T。tile 不能超过 shared memory 的容量；矩阵尺寸最好是 tile 大小的整数倍，否则边上的 tile 几乎是空的，分到这些 tile 的 SM 就闲着。",
+              },
+              {
+                q: "FlashAttention 要解决的是计算量问题还是显存读写问题？softmax 为什么是分块的难点，online softmax 怎么解决？",
+                a: "是显存读写问题。注意力的计算量仍然是 N² 级别，但普通实现要把 N × N 的分数矩阵写进 HBM 再读出来。FlashAttention 用分块和重计算，把 HBM 读写降到低于 N² 的量级（sub-quadratic），平方级的代价只由算力承担。难点在于 softmax 要用整行的和来归一化，是一个全局操作。online softmax 边扫描边维护当前的最大值和归一化分母，最大值变了就修正之前的累加结果，所以可以一个 tile 一个 tile 地算，从不在 HBM 里存完整的 N × N 矩阵。反向传播时也不存这个矩阵，而是按 tile 重新算出来。",
+              },
+            ],
+          },
+          {
+            type: "视频",
+            title: "Stanford CS336 Spring 2025 · Lecture 6: Kernels, Triton",
+            source: "Stanford CS336 · Tatsunori Hashimoto",
+            url: "https://www.youtube.com/watch?v=E8Mju53VB00&t=2657s",
+            minutes: 15,
+            scope: "看 44:17 到 59:02，约 15 分钟：先回顾 kernel fusion，然后比较三种 GELU：用 PyTorch 运算拼出来的公式、PyTorch 自带的 GELU、自己用 C++ 写的 CUDA kernel，并用 profiler 看各自启动了几个 kernel。重点是 CUDA kernel 的结构：grid、block、thread 三层，每个线程怎么算出自己负责的下标，CPU 上的包装函数怎么启动 kernel。0:00 到 44:17 讲 benchmark 和 profiling 工具，59:02 以后讲 Triton、PTX 和 torch.compile，本周期不用看。",
+            why: "和上一课同一位老师，紧接着讲。上一课讲了 kernel fusion 的原理，这一段用 15 分钟写出一个真实的 CUDA kernel，并测出融合前后的差距。面试被问到“kernel 是什么、为什么要融合”时，有一个具体的例子可讲。",
+            selfTest: [
+              {
+                q: "一个 CUDA kernel 程序由哪两部分组成？每个线程怎么知道自己该处理哪个元素？为什么要检查 i < num_elements？",
+                a: "一部分是用 `__global__` 标记的 kernel 函数，在 GPU 上运行；另一部分是在 CPU 上运行的包装函数，负责检查输入在 GPU 上而且内存连续、分配输出、算出需要多少个 block（元素数除以 block 大小，向上取整），然后启动 kernel。每个线程用 `blockIdx.x * blockDim.x + threadIdx.x` 算出自己的全局下标 i。最后一个 block 里可能有多出来的线程，不检查就会越界读写。",
+              },
+              {
+                q: "课上三种 GELU 实现各用了多少时间？差距从哪里来？",
+                a: "用 PyTorch 运算拼出来的公式要 8.1 ms，PyTorch 自带的 GELU 要 1.1 ms，自己写的 CUDA kernel 要 1.8 ms。拼出来的公式会启动多个 kernel（乘法、加法、tanh 各自一个，乘法的 kernel 还调用了三次），每个都要把整个张量从显存读一遍再写回去。后两种都只有一个 kernel，每个元素只读写一次。GELU 是逐元素操作，受带宽限制，少读写就快。",
+              },
+            ],
+          },
+          {
+            type: "视频",
+            title: "Stanford CS336 Spring 2025 · Lecture 10: Inference",
+            source: "Stanford CS336 · Percy Liang",
+            url: "https://www.youtube.com/watch?v=fcgPYo3OtV0&t=3893s",
+            minutes: 15,
+            scope: "看 1:04:53 到 1:17:30，约 13 分钟，分三部分。量化（1:04:53 到 1:09:06）：常见的数值格式、训练时量化和训练后量化、LLM.int8() 怎么处理异常值、AWQ。剪枝加蒸馏（1:09:06 到 1:11:09）。投机解码（1:11:09 到 1:17:30）：为什么“验证”比“生成”快、接受概率 min(1, q/p) 和被拒后的修正采样、为什么结果和只用大模型完全相同、Medusa 和 EAGLE。1:17:30 以后讲 continuous batching 和 PagedAttention，分别在 C4 和 C5 学。43:40 到 1:04:53 讲 MLA、局部注意力、SSM 等改模型架构的方法，见本周期最后的选学。",
+            why: "C3 看过的同一课的后半段。Percy 用 C3 学的“decode 受带宽限制”把两种技术串起来：量化是少搬字节，投机解码是用闲着的算力一次验证多个 token。节奏很快，适合当总览，量化的细节由下一项 Song Han 的课补上。",
+            selfTest: [
+              {
+                q: "量化为什么能降低延迟、提高吞吐？课上列了哪些数值格式，各自用在什么场合？",
+                a: "推理受显存带宽限制，数字的位数少了，每一步要搬的字节就少，延迟降低、吞吐提高，代价是精度。FP32 用于训练，推理基本不用；BF16 是推理的默认格式；再往下是 FP8 和 INT8，INT8 只能表示 −128 到 127 的整数；更激进的是 INT4。课上还提到，数据以 INT8 搬运，做运算时有时要先转回浮点数。",
+              },
+              {
+                q: "训练时量化和训练后量化（post-training quantization）有什么区别？LLM.int8() 怎么处理异常值，代价是什么？",
+                a: "训练时量化要重新训练模型；训练后量化直接拿训练好的模型来量化，更常用。量化时先找出数值范围（最大值），按它缩放成整数，反量化时再缩放回去。大模型里会出现少数特别大的异常值，破坏 INT8 的精度。LLM.int8() 把这些异常值挑出来用 16 位算，其余绝大部分用 INT8。效果好但更慢，它的目的是让模型装得进显存，而不是加速。",
+              },
+              {
+                q: "课上怎么介绍 AWQ？剪枝加蒸馏的流程和效果怎样？",
+                a: "AWQ 量化的是权重，但根据激活值来判断哪些权重重要、需要特别处理，可以降到 INT3，课上说能带来约 3 倍加速。剪枝：用一个小的校准集给层、注意力头和隐藏维度打分，删掉不重要的部分，再用原模型蒸馏来修复。NVIDIA 的例子里，15B 的模型剪到 8B，MMLU 几乎不掉；剪到 4B 有一些下降。量化和剪枝都是有损的。",
+              },
+              {
+                q: "投机解码为什么能加速？说出一轮的完整步骤。",
+                a: "生成是一个 token 一个 token 地来，受带宽限制，很慢；给定一串 token 让大模型打分则像 prefill，可以并行算，受算力限制，效率高。所以“检查”比“生成”快。一轮里，小的草稿模型 p 先自回归地生成 K 个 token；目标模型 q 一次前向给这 K 个位置都算出概率；然后从前往后逐个以 min(1, q/p) 的概率接受；遇到第一个被拒的位置，就从 q 减去 p 后剩下的正数部分（归一化后）里采样一个 token 替代，后面的草稿全部作废。",
+              },
+              {
+                q: "为什么投机解码的输出分布和只用大模型完全一样？加速多少取决于什么？草稿模型怎么选？",
+                a: "它本质上是以 p 为提议分布、以 q 为目标分布的拒绝采样，接受概率和被拒后的修正采样合在一起，保证每个 token 恰好服从目标模型的分布。和普通拒绝采样不同，被拒后不再重试，而是直接从修正后的分布里采一个。课上的结果是约 2 倍加速，加速多少取决于接受率。草稿模型要小得多，比如目标是 8B，草稿可以用 1B，而且越接近目标模型越好，用蒸馏训练草稿效果更好。Medusa 让草稿一次并行猜多个 token，EAGLE 把目标模型的高层特征喂给草稿模型。",
+              },
+            ],
+          },
+          {
+            type: "视频",
+            title: "EfficientML.ai Lecture 13: LLM Deployment Techniques (MIT 6.5940, Fall 2024)",
+            source: "MIT 6.5940 · Song Han",
+            url: "https://www.youtube.com/watch?v=sTz2tXG1T0c",
+            minutes: 55,
+            scope: "看 0:00 到 55:16，约 55 分钟，是这一课的量化部分，分三段。SmoothQuant（0:00 起）：为什么 LLM 的激活值难量化、权重好量化，怎样把量化难度从激活值迁移到权重上，做到 W8A8。AWQ 和 TinyChat（16:11 起）：为什么单个请求的 decode 用 W8A8 不够、需要 W4A16，怎样按激活值找出 1% 的重要权重并用缩放保护它们；这一段后半部分讲多模态模型 VILA 和 TinyChat 在笔记本、Jetson 上的演示，可以快进。QServe（44:33 起）：云端服务常用 W8A8KV8、端侧常用 W4A16KV16，为什么当时的 W4A4 在 GPU 上反而不快，W4A8KV4 怎样兼顾两边。55:16 以后讲剪枝和稀疏，再往后讲 PagedAttention、FlashAttention、投机解码和 batching，和本周期及 C4、C5 的主材料重复，不用看。",
+            why: "Song Han 是 SmoothQuant、AWQ、QServe 的作者，AWQ 获 MLSys 2024 最佳论文。CS336 只用 4 分钟带过量化，这一课讲清了“权重和激活都量化（W8A8）”与“只量化权重（W4A16）”各自适合什么 batch、难点在哪，正好回答“什么时候用、代价是什么”。",
+            selfTest: [
+              {
+                q: "为什么 W8A8 在 CNN 上早就是工业标准，到了 LLM 却会严重掉精度？SmoothQuant 怎么解决？",
+                a: "模型超过 6.7B 后，激活值里会出现系统性的异常值，少数通道的数值特别大，很难量化；权重的分布则很均匀，很容易量化。SmoothQuant 给每个输入通道一个系数 s，把激活值除以 s、权重乘以 s，矩阵乘法的结果不变，相当于把一部分量化难度从激活值迁移到权重上。迁移强度 α 要取在中间：太大权重变得难量化，太小激活值仍然难量化。",
+              },
+              {
+                q: "SmoothQuant 带来什么收益？为什么课上说 W8A8 适合批量服务，单个请求却需要 W4A16？",
+                a: "SmoothQuant 不需要微调就基本保持精度，能加速推理，显存占用减半：OPT-175B 用 4 张卡就能跑，FP16 要 8 张；MT-NLG 530B 在相近延迟下所需 GPU 减半，一台机器就放得下。W8A8 适合大 batch（比如 batch size 128）：这时矩阵乘法受算力限制，INT8 的峰值算力是 FP16 的两倍。单个请求（batch 为 1）的 decode 仍然严重受带宽限制，主要时间花在读权重上，所以需要把权重压到 4 位的 W4A16。",
+              },
+              {
+                q: "AWQ 为什么按激活值、而不是按权重大小来挑重要的权重？为什么用缩放，而不是直接把它们保留成 FP16？",
+                a: "激活值里有异常值，和大激活值相乘的那些权重通道对输出影响最大，所以要按激活值的分布来挑；按权重大小挑几乎没有帮助。只保留约 1% 的重要通道不量化，perplexity 就能大幅改善，但这会形成混合精度，对硬件不友好。AWQ 改为把这些通道的权重乘以系数 s、对应的输入除以 s（这一步合并进前一个算子），数学上等价；只要 s 不太大，重要通道的量化误差大约缩小为 1/s。s 太大又会伤到其他通道，所以按平均激活值的大小搜索最合适的 s，目标是让输出的误差最小。",
+              },
+              {
+                q: "按 QServe 那部分的数据，在 A100 上服务 Llama-2-7B 时，TensorRT-LLM 的 FP16、W4A16、W8A8 吞吐各是多少？为什么 W4A16 在这里几乎没有优势？",
+                a: "每秒分别约 817、986 和 2,104 个 token。服务时 batch 大，矩阵乘法受算力限制，省带宽的收益变小；W4A16 仍然用 FP16 做乘法，还要在 GEMM 的主循环里用 CUDA core 把 4 位权重反量化，所以只比 FP16 快一点。W8A8 直接用 INT8 tensor core（A100 上峰值是 FP16 的两倍），反量化只在 GEMM 的收尾（epilogue）做一次，所以最快。课上的结论是云端服务最常用 W8A8KV8，端侧最常用 W4A16KV16。",
+              },
+              {
+                q: "当时的 W4A4 方法为什么没能取代 W8A8？QServe 的 W4A8KV4 想兼顾什么？",
+                a: "Atom、QuaRot 这类 W4A4 方法一是精度损失明显，二是在现有 GPU 上跑不快。以 Atom 为例，它要在主循环里对部分和做反量化，计算和寄存器开销都大。A100 上 Llama-2-7B 的吞吐约每秒 1,470 个 token，低于 TensorRT-LLM W8A8 的 2,104。QServe 用 4 位权重省带宽，用 8 位激活利用 INT8 tensor core 的峰值算力，KV cache 也降到 4 位，并用寄存器级并行降低主循环里反量化的开销，避免对部分和做反量化。",
+              },
+            ],
+          },
+          {
+            type: "论文",
+            title: "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
+            source: "Tri Dao 等 · NeurIPS 2022",
+            url: "https://arxiv.org/abs/2205.14135",
+            minutes: 30,
+            optional: true,
+            scope: "读第 1 节引言、第 2 节背景（GPU 显存层级、compute-bound 和 memory-bound、kernel fusion、普通注意力的实现）和第 3.1 节算法，看 Figure 1 和 Figure 2。第 3.2 节 IO 复杂度只看定理的结论，证明、第 3.3 节 block-sparse 和第 4 节实验可以跳过。",
+            why: "FlashAttention 的原始论文，Lecture 5 最后一段讲的就是它。第 2 节用一页讲清 GPU 显存层级和 kernel fusion，正好复习 Lecture 5；Figure 2 的数字说明 FlashAttention 算得更多，却快得多。",
+            selfTest: [
+              {
+                q: "论文给出的 A100 显存层级是怎样的？哪些操作属于 memory-bound？",
+                a: "A100 有 40 到 80 GB 的 HBM，带宽 1.5 到 2.0 TB/s；108 个 SM 每个有 192 KB 的片上 SRAM，带宽估计约 19 TB/s。SRAM 比 HBM 快一个数量级，但容量小好几个数量级。内维度大的矩阵乘法是 compute-bound；逐元素操作（激活函数、dropout）和归约操作（sum、softmax、batch norm、layer norm）大多是 memory-bound。",
+              },
+              {
+                q: "Figure 2 里，普通注意力和 FlashAttention 的 GFLOPs、HBM 读写量、运行时间各是多少？说明了什么？",
+                a: "在 A100 上跑 GPT-2 medium 的注意力（序列长 1024，前向加反向）：GFLOPs 是 66.6 对 75.2，HBM 读写是 40.3 GB 对 4.4 GB，运行时间是 41.7 ms 对 7.3 ms。FlashAttention 因为重计算多做了运算，但 HBM 读写少了约 9 倍，所以快得多。运行时间主要由 HBM 访问决定，而不是 FLOPs。",
+              },
+              {
+                q: "FlashAttention 是近似注意力吗？HBM 访问量和显存占用怎样变化？论文报告了哪些加速？",
+                a: "不是，它算的是精确的注意力。普通注意力需要 Θ(Nd + N²) 次 HBM 访问，FlashAttention 需要 Θ(N²d²M⁻¹) 次，其中 d 是 head 维度，M 是 SRAM 大小；显存占用随序列长度线性增长，而不是平方增长。论文报告：BERT-large（序列长 512）比 MLPerf 1.1 的训练速度纪录快 15%，GPT-2（序列长 1K）快 3 倍，long-range arena（序列长 1K 到 4K）快 2.4 倍；只看注意力计算本身，GPT-2 上最高快 7.6 倍。",
+              },
+            ],
+          },
+          {
+            type: "论文",
+            title: "AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration",
+            source: "MIT HAN Lab · Ji Lin、Song Han 等 · MLSys 2024",
+            url: "https://arxiv.org/abs/2306.00978",
+            minutes: 25,
+            optional: true,
+            scope: "读第 1 节引言、第 3 节方法（3.1 保护 1% 的重要权重，3.2 用按通道缩放代替混合精度）、第 4.1 节为什么 AWQ 能加速（含 Figure 3 的 roofline 分析）和第 4.2 节开头的现场反量化。第 5 节实验只看 5.3 节校准集那两段，其余扫一眼表格即可。",
+            why: "AWQ 的原始论文，MLSys 2024 最佳论文，对应 Song Han 课上 AWQ 那一段。Figure 3 用 roofline 说明为什么小 batch 的生成阶段适合只量化权重，是“权重量化为什么能加速 decode”这个问题的直接出处。",
+            selfTest: [
+              {
+                q: "论文怎样用 roofline 说明只量化权重（W4A16）能加速生成阶段？",
+                a: "RTX 4090 的算力是 165 TFLOPS，带宽 1 TB/s，arithmetic intensity 低于 165 的负载都受带宽限制。FP16 下端侧 LLM 生成阶段的 intensity 约为 1，而且读权重的量远大于读激活值的量。把权重量化到 4 位，intensity 提高到约 4，理论峰值性能提高 4 倍。",
+              },
+              {
+                q: "和 GPTQ 相比，AWQ 对校准集的依赖有什么不同？",
+                a: "AWQ 不做反向传播，也不做回归重建，只统计每个通道激活值的平均大小，所以需要的校准数据少，也不容易过拟合校准集。论文里 AWQ 用 16 条序列就比 GPTQ 用 192 条效果好；校准集和评测集来自不同分布时，AWQ 的 perplexity 只变差 0.5 到 0.6，GPTQ 变差 2.3 到 4.9。",
+              },
+              {
+                q: "W4A16 的反量化有什么开销？论文实测加速多少？",
+                a: "每个 4 位权重在用之前要现场反量化：1 次移位、1 次按位与、1 次 FMA 缩放，而真正的计算只有 1 次 FMA。所以要靠权重打包和 kernel fusion，才能把理论收益变成实测收益。论文的 TinyChat 在桌面、笔记本和移动 GPU 上比 Huggingface 的 FP16 实现平均快 3.2 到 3.3 倍。",
+              },
+            ],
+          },
+          {
+            type: "论文",
+            title: "GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers",
+            source: "IST Austria · Elias Frantar、Dan Alistarh 等 · ICLR 2023",
+            url: "https://arxiv.org/abs/2210.17323",
+            minutes: 25,
+            optional: true,
+            scope: "读第 1 节引言、第 3 节背景（逐层量化和 OBQ）的思路、第 4 节 GPTQ 算法的三步（任意顺序、lazy batch 更新、Cholesky 分解），公式推导可以跳过；第 5 节只看 Practical Speedups 一段和 Table 6，再看附录 A.2.2 的最后一段，那里说明了它的 kernel 只针对小 batch。",
+            why: "GPTQ 的原始论文。它和 AWQ 都是训练后、只量化权重的方法，但思路不同：AWQ 靠缩放保护重要通道，GPTQ 靠二阶信息逐列补偿误差。论文还明确说了它的 kernel 适合什么场景。",
+            selfTest: [
+              {
+                q: "GPTQ 怎样量化一个权重矩阵？",
+                a: "逐层处理，目标是让量化后这一层在校准数据上的输出和原来尽量接近。它按固定顺序逐列量化，每量化一列，就用这一层输入算出的 Hessian（H = 2XXᵀ）的逆，去调整还没量化的列，补偿刚产生的误差。为了在 GPU 上跑得快，一次处理 128 列（lazy batch 更新），并用 Cholesky 分解保证数值稳定。175B 的模型大约 4 个 GPU 小时就能量化到 3 或 4 位，精度损失可以忽略。",
+              },
+              {
+                q: "GPTQ 报告的推理加速是多少？它的 kernel 适合什么场景，不适合什么场景？",
+                a: "3 位的 OPT-175B 在单张 A100 上，每个 token 的平均耗时比 FP16（要 5 张卡）快约 3.25 倍；在 A6000 上，从 FP16 用 8 张卡的 589 ms 降到 2 张卡的 130 ms，快 4.5 倍。它的 kernel 做的是“量化矩阵乘全精度向量”，用的时候现场反量化，激活值不量化。论文说明这只针对小 batch 的生成：这时是矩阵乘向量，受带宽限制；大 batch 或非生成任务会变成受算力限制，这个 kernel 就不直接适用。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "vLLM Docs · Quantization（含 FP8 W8A8、INT4 W4A16 两页）",
+            source: "vLLM 官方文档",
+            url: "https://docs.vllm.ai/en/stable/features/quantization/",
+            minutes: 15,
+            optional: true,
+            scope: "先看总览页的 Supported Hardware 表，了解 AWQ、GPTQ、Marlin、INT8 W8A8、FP8 W8A8 各支持哪些 GPU。再从列表里点进 LLM Compressor 下的 FP8 W8A8 和 INT4 W4A16 两页，读开头的说明和 Quantization Process，代码不用记。",
+            why: "看主流引擎现在实际支持哪些量化方案、各要什么硬件。和论文对照：FP8 W8A8 是权重和激活都量化，INT4 W4A16 对应 GPTQ、AWQ 这类只量化权重的方法。",
+            selfTest: [
+              {
+                q: "按 vLLM 文档，FP8 W8A8 需要什么 GPU？在 A100 上跑 FP8 模型会怎样？文档说它能带来什么收益？",
+                a: "FP8 计算需要 compute capability ≥ 8.9 的 GPU，也就是 Ada Lovelace、Hopper、Blackwell。Turing 和 Ampere（A100 属于 Ampere）也能加载 FP8 模型，但只能用 Marlin kernel 按只量化权重的 W8A16 来跑。文档称 FP8 能让模型的显存需求减半，吞吐最多提高 1.6 倍，对精度影响很小。",
+              },
+              {
+                q: "FP8 的 E4M3 和 E5M2 有什么区别？文档推荐的 FP8_DYNAMIC 方案为什么不需要校准数据？",
+                a: "E4M3 是 1 位符号、4 位指数、3 位尾数，最大能表示 ±448；E5M2 是 5 位指数、2 位尾数，范围到 ±57344，但精度更低。FP8_DYNAMIC 对权重做静态的逐通道量化，用简单的四舍五入（RTN）就够；激活值在运行时逐 token 动态算缩放系数。两步都不需要数据，所以不用校准集。",
+              },
+              {
+                q: "文档说 INT4 W4A16 适合什么场景？和 FP8 W8A8 相比，准备过程多了什么？",
+                a: "适合压缩模型，并在低 QPS 的负载下保持低延迟。它需要校准数据来估计权重的更新和缩放系数，示例用 ultrachat 的 512 条样本，用 GPTQ 算法生成 W4A16、group size 128 的模型。FP8 W8A8 不需要校准数据。",
+              },
+            ],
+          },
+          {
+            type: "论文",
+            title: "Fast Inference from Transformers via Speculative Decoding",
+            source: "Google Research · Yaniv Leviathan、Matan Kalman、Yossi Matias · ICML 2023",
+            url: "https://arxiv.org/abs/2211.17192",
+            minutes: 30,
+            optional: true,
+            scope: "读第 1 节、第 2 节算法（重点是 2.3 speculative sampling）、第 3.1 到 3.5 节的结论（期望生成的 token 数、加速比、额外运算量、怎么选 γ），以及第 4.1 节的 Table 2，证明可以跳过。注意论文里 M_p 是目标模型、M_q 是草稿模型，和 Percy 课上的记号正好相反。",
+            why: "投机解码的原始论文之一（DeepMind 的 Chen 等人同时期独立提出了同样的方法）。第 3 节的几个公式把“接受率、草稿成本、一次猜几个”这几个取舍量化了，面试时可以用来回答“什么时候值得开”。",
+            selfTest: [
+              {
+                q: "设每个草稿 token 的平均接受率为 α，每轮猜 γ 个，一轮平均能产出多少个 token？α = 0.8、γ = 5 时约是多少？",
+                a: "论文的公式（假设各位置的接受相互独立）是 (1 − α^(γ+1)) / (1 − α)，上限是 γ + 1 个。α = 0.8、γ = 5 时，按公式自己算得 (1 − 0.8⁶) / 0.2 ≈ 3.69，也就是目标模型每跑一次，平均产出约 3.7 个 token。",
+              },
+              {
+                q: "Table 2 里，为什么用 T5-small（77M）当草稿比用 T5-large（800M）加速更多？",
+                a: "加速比是 (1 − α^(γ+1)) / ((1 − α)(γc + 1))，c 是草稿模型和目标模型单步耗时之比。英德翻译、temperature 为 0 时，T5-large 的接受率更高（α = 0.82，T5-small 是 0.75），但它自己跑一步更贵，c 更大，结果只快 1.7 倍，T5-small 则快 3.4 倍。草稿模型要在“猜得准”和“跑得快”之间取平衡。",
+              },
+              {
+                q: "投机解码的代价是什么？论文的加速是在什么条件下测出来的？",
+                a: "目标模型每轮要并行算 γ + 1 个位置，被拒的草稿等于白算，总运算量会增加，论文给出的倍数是 (1 − α)(γĉ + γ + 1) / (1 − α^(γ+1))。论文假设有足够的空闲算力来做这些并行计算，实验是在单张 TPU-v4 上、batch size 为 1 时测的。temperature 为 0 时接受率更高：英德翻译 temp = 0 快 3.4 倍，temp = 1 快 2.6 倍。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "vLLM Docs · Speculative Decoding",
+            source: "vLLM 官方文档",
+            url: "https://docs.vllm.ai/en/stable/features/speculative_decoding/",
+            minutes: 10,
+            optional: true,
+            scope: "读开头一段、Method Selection at a Glance 表格和 Lossless guarantees of Speculative Decoding 一节。中间的配置项表格扫一眼，知道用 `--speculative-config` 指定 `method` 和 `num_speculative_tokens` 即可。",
+            why: "看 vLLM 现在实际支持哪些投机方法、官方建议在什么负载下用，以及工程实现里“无损”的边界。",
+            selfTest: [
+              {
+                q: "vLLM 文档说投机解码适合什么负载？有哪几类方法，各有什么特点？",
+                a: "适合在中低 QPS、受带宽限制的负载下降低 inter-token latency。基于模型的方法，比如 EAGLE、MTP（目标模型自带 multi-token prediction 时最好）和独立的草稿模型，降延迟最多；n-gram 和 suffix decoding 不需要额外的模型，收益较小，但在流量高峰时不会额外增加多少负担。",
+              },
+              {
+                q: "vLLM 的投机解码能保证输出和不开时完全一样吗？",
+                a: "用标准的 rejection sampler 时，理论上是无损的，只受硬件浮点精度的影响；vLLM 用测试验证了拒绝采样的分布收敛，以及贪心解码时开不开投机结果相同。但浮点误差和 batch 大小的变化仍可能让输出略有不同，vLLM 也不保证 logprob 稳定。另外，FLy verification 是故意放松验证的有损方法，不保证分布不变。",
+              },
+            ],
+          },
+          {
+            type: "视频",
+            title: "Stanford CS336 Spring 2025 · Lecture 10: Inference（选学：改模型架构的加速思路）",
+            source: "Stanford CS336 · Percy Liang",
+            url: "https://www.youtube.com/watch?v=fcgPYo3OtV0&t=2620s",
+            minutes: 22,
+            optional: true,
+            scope: "看 43:40 到 1:04:53，约 21 分钟：MLA（43:40）、跨层共享 KV 的 CLA（45:47）、局部注意力以及和全局层交替使用（47:46）、问答（51:07）、状态空间模型和线性注意力（52:47）、扩散语言模型（1:01:16），最后是小结（1:03:39）。这一段紧挨在必看的 1:04:53 之前。",
+            why: "这些方法在设计模型时就决定了 KV cache 有多大、能不能并行生成。推理工程师选不了模型架构，但要能判断不同模型的部署成本。MLA 是 C3 的术语，但 C3 的材料停在 43:40，没讲到。",
+            selfTest: [
+              {
+                q: "GQA、MLA、CLA、局部注意力分别从哪个方向缩小 KV cache？各有什么代价？",
+                a: "GQA 减少 KV 头的数量。MLA（DeepSeek-V2）不减少头数，而是把 K、V 投影到低维空间，课上的例子从 16,000 维降到 512 维，但它和 RoPE 不兼容，要额外加几维来放位置信息。CLA 让多层共用同一份 KV。局部注意力只看最近的 K 个 token，KV cache 大小固定，不随序列变长而增长，但丢掉了长距离依赖，所以要和全局注意力层交替使用，比如 Character.AI 每 6 层里只有 1 层是全局注意力。",
+              },
+              {
+                q: "状态空间模型和线性注意力为什么对推理有利？代价是什么？",
+                a: "它们把随序列长度增长的 KV cache 换成固定大小的状态。早期的 SSM 在关联回忆（associative recall）这类任务上表现差，Mamba 等改进后在 1B 规模能追平 Transformer；AI21 的 52B 模型每 8 层才放一层 Transformer，MiniMax 的 456B 模型主要用线性注意力。但它们仍要保留少量全注意力层；状态越小，能记住的信息越少，回忆类任务越难。",
+              },
+              {
+                q: "扩散语言模型为什么可能比自回归模型快？",
+                a: "它不是一个一个 token 地生成，而是并行生成所有 token，再反复迭代修正，所以容易把 GPU 算力用满。课上展示 Inception Labs 的模型在代码任务上每秒生成的 token 数远超 Transformer 模型，但它能否成为通用模型还有待观察。",
+              },
+            ],
+          },
         ],
       },
       {
         id: "c9",
         phase: "engine",
         title: "分布式推理",
-        ready: false,
+        ready: true,
         goal: "理解大模型如何跨多卡、多机部署，以及 prefill / decode 分离这一主流架构。",
-        outline: [
-          "张量并行 / 流水线并行 / 专家并行（TP / PP / EP）与 MoE 服务",
-          "PD 分离：DistServe、Mooncake",
-          "DeepSeek 推理系统概述",
+        materials: [
+          {
+            type: "视频",
+            title: "Stanford CS336 Spring 2025 · Lecture 7: Parallelism 1",
+            source: "Stanford CS336 · Tatsunori Hashimoto",
+            url: "https://www.youtube.com/watch?v=l1RJcDjzK8M",
+            minutes: 35,
+            scope: "分四段看，共约 28 分钟。0:00 到 12:31：单机 8 卡之间走 NVLink / NVSwitch，跨机要走 InfiniBand，慢得多；集合通信 all-reduce、broadcast、reduce、all-gather、reduce-scatter，以及 all-reduce 等于 reduce-scatter 加 all-gather。45:14 到 51:24：为什么需要模型并行；流水线并行按层切分，bubble 是怎么来的，怎样用 micro-batch 缩小它，为什么 PP 适合放在慢速链路上。55:25 到 1:03:31：张量并行，MLP 的两个矩阵怎么切，前向一次 all-reduce，为什么 TP 一般不超过单机 8 卡，TP 和 PP 的对比，以及机内 TP、机间 PP 的组合。1:12:25 到 1:13:10：专家并行的简短介绍。跳过 12:31 到 45:14（数据并行、ZeRO 和 FSDP，都是训练时切分优化器状态、梯度和参数的技术）、51:24 到 55:25（zero bubble、DualPipe 等训练用的流水线调度）、1:03:31 到 1:12:25（激活显存和序列并行），以及 1:13:10 以后的总结表和训练案例。课上的例子都是训练，有反向传播；推理只做前向，只需关心前向的那部分通信。",
+            why: "CS336 里讲并行的一课，和 C3 的 Lecture 10 是同一门课。对象虽然是训练，但切分方式和通信代价在推理里是一样的。四段合起来覆盖本周期需要的集合通信、PP、TP 和 EP 的基本直觉。",
+            selfTest: [
+              {
+                q: "all-reduce 做了什么？它和 reduce-scatter、all-gather 是什么关系？通信量大约是多少？",
+                a: "每个 rank 各有一份数据，all-reduce 把它们归约（比如求和），再把结果复制到所有 rank。课上说它的通信量约是数据量的 2 倍，broadcast 约 1 倍。all-reduce 可以拆成 reduce-scatter（每个 rank 拿到其中一段的求和结果）加 all-gather（把各段复制给所有 rank），在带宽受限时两种做法代价相同。",
+              },
+              {
+                q: "单机内和跨机的 GPU 通信差多少？这对选择并行方式有什么影响？",
+                a: "单机 8 张卡通过 NVSwitch / NVLink 直连，非常快。跨机要经过网卡和交换机，课上的例子是 HDR InfiniBand，每条 lane 大约慢 8 倍；超过约 256 张卡还会再慢一级。所以通信量大、每层都要同步的 TP 放在机内，通信少、只需点对点传输的 PP 放在机间。",
+              },
+              {
+                q: "张量并行怎样切一个 MLP？前向要通信几次？为什么 TP 一般不超过 8？",
+                a: "第一个矩阵 A 切成 A1、A2，第二个矩阵 B 切成 B1、B2（课上的图来自 Megatron-LM：A 按列切，B 按行切）。每张卡拿到同样的输入 X，一张算 XA1 再乘 B1，另一张算 XA2 再乘 B2，最后用一次 all-reduce 把两份部分和加起来。前向一次 all-reduce，反向一次。每层都要同步，通信量大，必须有高速互联，所以通常限制在单机 8 卡内。课上引用 Hugging Face 的数据：TP 到 8 时吞吐约降 10%，到 16 降 42%，到 32 降 65%。",
+              },
+              {
+                q: "流水线并行的 bubble 是怎么来的？怎样缩小？什么时候才需要 PP？",
+                a: "按层切分后，后一段要等前一段算完才能开始。只送一份数据时，同一时刻只有一张卡在工作，每张卡只有 1/n 的时间在干活。把 batch 切成多个 micro-batch 依次送进去，各段就能同时工作，bubble 的占比约为（stage 数 − 1）/ micro-batch 数。PP 只在相邻 stage 之间点对点传激活，通信少，适合放在慢速的跨机链路上。课上的经验是：模型放不下才用 PP，放得下就用 TP 加数据并行。",
+              },
+              {
+                q: "TP 和 PP 在通信量和对 batch 的要求上有什么不同？",
+                a: "PP 每个 micro-batch 只点对点传一次 batch × 序列长度 × 隐藏维度的激活；TP 每层都要做 all-reduce，课上说大约是 PP 的 8 倍，而且是集合通信。PP 要有足够多的 micro-batch 才能填满流水线；TP 没有 bubble，也不需要更大的 batch。常见做法是机内 TP，机间 PP 或数据并行。",
+              },
+            ],
+          },
+          {
+            type: "论文",
+            title: "Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism（只读第 3 节）",
+            source: "NVIDIA · Mohammad Shoeybi et al., 2019",
+            url: "https://arxiv.org/abs/1909.08053",
+            minutes: 15,
+            optional: true,
+            scope: "只读第 3 节 Model Parallel Transformers 的前半部分，约一页半，配合图 3 和图 4：MLP 的第一个矩阵为什么按列切、第二个按行切；self-attention 怎样按注意力头切；一层 Transformer 前向只需两次 all-reduce。词表 embedding 的切分和后面的训练实验可以跳过。",
+            why: "L7 只画了 MLP 的切法，没有讲 attention。TP 的原始出处在这里，按头切 attention 的做法也在这一节。vLLM 的 TP 实现就是这个算法。",
+            selfTest: [
+              {
+                q: "MLP 的第一个矩阵为什么按列切，而不是按行切？",
+                a: "如果按行切 A（输入 X 相应按列切），每张卡算出的只是部分和。GeLU 是非线性的，GeLU(X1A1 + X2A2) 不等于 GeLU(X1A1) + GeLU(X2A2)，所以必须在 GeLU 之前先同步一次。按列切 A，每张卡得到输出的一部分列，可以各自做 GeLU；第二个矩阵按行切，直接接着算，最后只需一次 all-reduce。",
+              },
+              {
+                q: "self-attention 怎么切？一层 Transformer 的前向一共要几次 all-reduce？",
+                a: "Q、K、V 的投影矩阵按列切，让每个注意力头的计算完全落在一张卡上，算 attention 本身不需要通信；之后的输出投影按行切，最后做一次 all-reduce。MLP 和 attention 各一次，所以一层前向只要两次 all-reduce，反向另有两次。推理只做前向，按论文推下来就是每层两次。",
+              },
+            ],
+          },
+          {
+            type: "视频",
+            title: "Stanford CS336 Spring 2025 · Lecture 4: Mixture of experts",
+            source: "Stanford CS336 · Tatsunori Hashimoto",
+            url: "https://www.youtube.com/watch?v=LPv1KfUXLCo",
+            minutes: 45,
+            scope: "分五段看，共约 38 分钟。0:00 到 9:04：MoE 是什么，把 FFN 换成一个路由器加多个专家，每个 token 只激活其中几个，参数变多而 FLOPs 不变；DeepSeek-V2 按激活参数比较的图；专家天然可以分到不同设备上，这就是专家并行。15:37 到 27:47：路由方式，token choice 和 expert choice 的取舍，几乎所有大模型都用 token choice top-k；路由器就是一次内积加 softmax 再取 top-k；为什么训练和推理都必须保留 top-k。32:01 到 36:15：DeepSeek 引入的细粒度专家和共享专家。58:53 到 1:04:45：不做负载均衡时少数专家把 token 都抢走；专家并行的 all-to-all dispatch 和 combine；token dropping 让一个请求的输出受同一 batch 里其他请求影响。1:10:10 到 1:16:47：DeepSeek MoE、V2、V3 的演变，总参数和激活参数，为控制通信先选 top-M 个设备再选专家，以及推理时为什么要求单条序列内也负载均衡。跳过 9:04 到 15:37（历史和为什么难训练）、27:47 到 32:01（问答）、36:15 到 58:53（常见配置表和训练路由器的各种方法，包括辅助损失的推导）、1:04:45 到 1:10:10（训练稳定性、微调和 upcycling），以及 1:16:47 以后的 MLA 和 MTP。",
+            why: "MoE 的结构和专家并行的通信方式都在这一课里，也为后面读 DeepSeek 推理系统打基础。讲者和 L7 是同一人，不用切换风格。",
+            selfTest: [
+              {
+                q: "MoE 层和普通 FFN 有什么不同？总参数和激活参数分别影响推理的什么？",
+                a: "MoE 把一个大 FFN 换成一个路由器和多个专家，每个 token 只送到其中 top-k 个。参数总量变大，但每个 token 的计算量只取决于被激活的那几个专家。课上的例子：DeepSeek-V2 共 236B 参数，激活 21B；V3 共 671B，激活 37B。课上的说法是需要很多显存，但推理的 FLOPs 并不高：显存要装下全部参数，计算量看激活参数。",
+              },
+              {
+                q: "token choice top-k 路由是怎样算的？为什么不能去掉 top-k，直接用 softmax 给所有专家加权？",
+                a: "把 token 的隐藏向量和每个专家对应的向量做内积，经过 softmax 得到亲和度，取最大的 k 个作为门控权重，其余置零。输出是这 k 个专家输出的加权和，再加回残差。如果不取 top-k，每个 token 都要经过全部 N 个专家，计算量回到稠密模型，MoE 的效率优势就没有了，所以训练和推理都要保持稀疏激活。",
+              },
+              {
+                q: "什么是细粒度专家和共享专家？DeepSeek 最早的 MoE 用的是什么配置？",
+                a: "细粒度专家是把每个专家切小（比如把 FFN 的中间层倍数从 4 降到 2 或更小），专家数量变多，激活的个数也增加，但 FLOPs 不变。共享专家是每个 token 都会经过的少数专家，负责通用的处理。课上给的 DeepSeek（v1）配置：64 个细粒度专家，路由激活 6 个，另有 2 个共享专家，每个专家约是常规大小的 1/4。",
+              },
+              {
+                q: "专家并行在一个 MoE 层里要做哪两次通信？负载不均为什么是个问题？",
+                a: "路由器选好专家后，先用 all-to-all（dispatch）把每个 token 发到持有对应专家的卡上；专家算完后再做一次集合通信（combine），把结果送回 token 原来所在的卡并合并。如果某个专家被大量 token 选中，持有它的卡就会成为瓶颈。课上的消融显示，不做负载均衡时，两个专家抢走了大部分 token，8 个专家里另外 6 个几乎没用上。",
+              },
+              {
+                q: "为什么 MoE 推理时，一个请求的结果可能受同一 batch 里其他请求的影响？",
+                a: "每个专家能接收的 token 数有上限（load factor）。如果一个 batch 里很多 token 都选中同一个专家，超出上限的 token 会被丢弃，这一层的 MLP 对它相当于输出 0，只靠残差连接往下传。一个 token 会不会被丢，取决于它和谁在同一个 batch，所以推理结果会带有跨 batch 的随机性。",
+              },
+              {
+                q: "DeepSeek-V2 / V3 为什么要先选 top-M 个设备，再在这些设备上选专家？V3 为什么还要求单条序列内负载均衡？",
+                a: "专家切得很细、激活的又多时，一个 token 可能要发到很多设备，通信量随之增长。先按得分选出最多 M 个设备，再在其中选 top-k 专家，就限制了每个 token 的通信范围。单条序列内的均衡是因为推理时无法控制收到什么请求，分布外的序列可能压垮某些专家。",
+              },
+            ],
+          },
+          {
+            type: "视频",
+            title: "DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving",
+            source: "USENIX OSDI '24 · Yinmin Zhong",
+            url: "https://www.youtube.com/watch?v=WwJvecXOeUA",
+            minutes: 18,
+            scope: "全片约 15 分钟，都看。0:17 到 3:26：两个阶段、TTFT 和 TPOT、SLO attainment 和 per-GPU goodput 的定义。3:26 到 6:50：现有系统把 prefill 和 decode 放在同一批 GPU 上的两个问题，一是互相干扰，二是两个阶段被迫用同一种并行策略。6:50 到 9:29：拆开之后的效果，13B 模型在单张 A100 上的例子和 2P1D 的计算。9:29 到 12:45：拆开的代价（KV cache 要在实例之间传）以及 DistServe 的做法：按集群带宽选两种放置算法、用 pull 方式传 KV、周期性重新规划。12:45 到 14:40：实验结果。演讲里的 intra-operator parallelism 就是 TP，inter-operator parallelism 就是 PP。自动字幕把 8:08 的 40 milliseconds 错识别成了 40 million tokens。",
+            why: "PD 分离最常被引用的论文，由第一作者在 OSDI 上讲。它用 goodput 而不是吞吐来论证为什么要拆开，正好接上 C1、C3 学过的 prefill 和 decode 的差别。continuous batching 和 chunked prefill 在 C4 讲，这里只需知道它们是 PD 分离的对照方案。",
+            selfTest: [
+              {
+                q: "什么是 per-GPU goodput？DistServe 为什么不直接优化吞吐？",
+                a: "在满足 SLO attainment 目标（比如 90% 的请求同时满足 TTFT 和 TPOT 的 SLO）的前提下，每张 GPU 能承受的最大请求速率。吞吐高不代表延迟达标。服务商关心的是在延迟达标的前提下用最少的卡，所以目标是每卡 goodput，它直接对应每个请求的成本。",
+              },
+              {
+                q: "prefill 和 decode 放在同一批 GPU 上，会带来哪两个问题？",
+                a: "一是互相干扰：prefill 一步比 decode 一步长得多，混在一个 batch 里会拖慢 decode，TPOT 变长；decode 混进来也会让 TTFT 增加。二是资源和并行策略被绑在一起：prefill 计算受限，适合用更多的 intra-op 并行（TP）缩短执行时间来满足 TTFT；decode 带宽受限，最佳并行配置取决于 batch 大小。绑在一起只能照顾更苛刻的那个 SLO，往往要多配资源。",
+              },
+              {
+                q: "用演讲里 13B 模型的例子算一下：混合部署和 2P1D 的每卡 goodput 各是多少？",
+                a: "SLO 设为 TTFT 400 ms、TPOT 40 ms，达标率 90%。单张 A100 混合部署时，只看 TTFT 能撑约 3 rps，只看 TPOT 只有 1.6 rps，取较小值，goodput 是 1.6 rps。拆开后，一张卡只做 prefill 约 5.6 rps，只做 decode 约 10 rps。两张 prefill 卡配一张 decode 卡，prefill 合计 11.2 rps（2 × 5.6，我的计算），decode 10 rps，系统取 10 rps，除以 3 张卡约 3.3 rps，约是原来的 2 倍（论文写作 2.1x）。",
+              },
+              {
+                q: "PD 分离的主要代价是什么？DistServe 怎样让它不成为瓶颈？",
+                a: "prefill 实例算出的 KV cache 要传给 decode 实例。如果集群跨机带宽高（比如 InfiniBand），传输时间可以忽略，两阶段的并行配置可以分别优化。如果跨机带宽低，就加一个约束：prefill 和 decode 实例的同一个流水线 stage 放在同一台机器上，用机内 NVLink 传 KV。传输用 pull 方式，把 prefill 实例的显存当作队列缓冲，应对突发流量。实验中 KV 传输占总延迟不到 0.1%，超过 95% 的请求传输延迟低于 30 ms。",
+              },
+            ],
+          },
+          {
+            type: "论文",
+            title: "DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving",
+            source: "OSDI '24 · Yinmin Zhong et al.（北大、UCSD）",
+            url: "https://arxiv.org/abs/2401.09670",
+            minutes: 40,
+            optional: true,
+            scope: "读第 1 到 3 节，约 6 页。重点是 §2.3 里 chunked prefill 为什么不能消除干扰，§3.1 和 §3.2 两个阶段各自偏好哪种并行，§3.3 传 KV cache 需要多少带宽。第 4 节的放置算法只需看懂高带宽和低带宽两种集群的区别；第 6 节只看 6.3 的延迟分解。",
+            why: "演讲里没时间展开的两点在论文里：和 chunked prefill 的比较，以及 TP、PP 在 prefill 和 decode 两个阶段的取舍。",
+            selfTest: [
+              {
+                q: "论文认为 chunked prefill（加 piggyback）为什么替代不了 PD 分离？",
+                a: "它能减轻但不能消除 decode 被拖慢的问题，而且 prefill 自己也变慢。chunk 太小，GPU 吃不满，prefill 执行时间变长；chunk 大到接近吃满 GPU，就没剩多少空位捎带 decode。另外每算一个 chunk 都要重新读之前所有 chunk 的 KV cache，切成 N 块一共要读 O(N²) 块，上下文越长开销越大。",
+              },
+              {
+                q: "对 prefill 实例，TP（intra-op）和 PP（inter-op）各在什么情况下更好？decode 呢？",
+                a: "论文用 M/D/1 排队模型分析 prefill：TP 缩短单个请求的执行时间，但受通信影响，两路 TP 的加速比 K 只在 1 和 2 之间；PP 不缩短单个请求的时间（stage 间通信还会让它略微变长），但能让处理能力近似线性增长，减少排队。所以请求速率低、TTFT SLO 紧时 TP 更好，速率高、排队占主导时 PP 更好。decode 也类似：TP 降低延迟但收益递减，PP 几乎线性提高吞吐；TPOT SLO 严格时先用 TP 达标，再用 PP 提吞吐。",
+              },
+              {
+                q: "论文怎样估算 KV 传输需要的带宽？",
+                a: "例子是 OPT-66B，一个 512 token 请求的 KV cache 约 1.13 GB。平均 10 rps 时每秒要传 11.3 GB，约 90 Gbps。很多 LLM 集群配有 800 Gbps 的 InfiniBand，足够。跨机带宽不够时，就依靠机内 NVLink（A100 之间峰值 600 GB/s），代价是 prefill 和 decode 实例的放置要受约束。",
+              },
+            ],
+          },
+          {
+            type: "视频",
+            title: "Mooncake: Trading More Storage for Less Computation — A KVCache-centric Architecture for Serving LLM Chatbot",
+            source: "USENIX FAST '25 · Ruoyu Qin（Moonshot AI）",
+            url: "https://www.youtube.com/watch?v=-Lpx9QuCEsw",
+            minutes: 20,
+            scope: "全片约 17 分钟，都看。0:16 到 3:50：Kimi 的背景，长上下文让 prefill 很贵（128k 输入的 TTFT 超过 5 秒），decode 受 TBT 约束。3:53 到 6:37：为什么要把 KV cache 存到更大的地方，线上约一半 token 的 KV cache 可以复用，但单机缓存放不下（prefix caching 本身在 C6 细讲，这里只需理解动机）。6:37 到 8:24：整体架构，prefill 池、decode 池和全局调度器 Conductor。8:24 到 11:45：Mooncake Store，用集群里闲置的 CPU 内存和 SSD 组成分布式 KV cache 池，按前缀哈希分块存储；以及支持 GPUDirect RDMA 等多种传输方式的 transfer engine。11:45 到 15:02：实验结果。15:02 以后是接入 vLLM 的计划，那是 2025 年初的状态，现在 vLLM 文档里已经有 MooncakeConnector。演讲里的 TBT 是相邻两个 token 的间隔，和 TPOT 一样衡量 decode 速度。",
+            why: "DistServe 说明了为什么要拆，Mooncake 展示了一个大规模线上系统（Kimi）怎样拆，并把 KV cache 本身当作要存储、传输和调度的核心资源。KV 的存储和传输正是 PD 分离落地时最难的部分。",
+            selfTest: [
+              {
+                q: "Mooncake 为什么叫 KVCache-centric？它和 DistServe 的关注点有什么不同？",
+                a: "它不只把 prefill 和 decode 放到不同节点，还把 GPU 集群里没用满的 CPU 内存、SSD 和网卡带宽组成一个分布式 KV cache 池（Mooncake Store），全局调度器 Conductor 根据 KV cache 在哪里、各实例负载如何来分配请求。DistServe 关注两阶段拆开后怎样选并行配置和放置；Mooncake 关注怎样存储、复用和传输 KV cache，也就是标题里的“用更多存储换更少计算”。",
+              },
+              {
+                q: "“用存储换计算”的依据是什么？为什么单机缓存不够？",
+                a: "对 Kimi 线上负载的分析显示，约 50% token 的 KV cache 可以复用，全存下来就能省下将近一半的 GPU 计算。但只用单机本地缓存（容量约 300 万 token）时命中率明显下降。KV cache 又很大：演讲举例 Llama 3 70B 即使用了 GQA，100 万 token 的上下文也要 320 GB（按 80 层、8 个 KV 头、头维度 128、bf16 算，每个 token 约 320 KB，这是我的验算）。所以需要跨节点的大容量缓存和高带宽传输。",
+              },
+              {
+                q: "Mooncake Store 怎样组织 KV cache？为什么自己做传输引擎，而不直接用 NCCL？",
+                a: "KV cache 按块存成对象，每块 16 到 512 个 token，块的哈希由自身内容和前缀共同决定。新请求到来时逐块匹配，直到第一个不一致的块，前面的就能复用；prefill 实例只算增量部分，再把新的 KV 块传给 decode 实例；缓存满了按 LRU 淘汰。传输引擎支持 GPUDirect RDMA、TCP、NVMe over Fabric 等方式，针对一台机器多张网卡做了优化。和 NCCL 相比，它不需要先建进程组，节点可以随时加入或退出，适合弹性扩缩容。",
+              },
+              {
+                q: "演讲报告了哪些收益？",
+                a: "线上统计：和之前的系统相比，Kimi 在 A800 和 H800 集群上分别多处理了 115% 和 107% 的请求；Mooncake 承担了 Kimi 80% 以上的流量，成本降低一半以上。实验中有效请求容量（满足延迟要求的请求数，也就是 goodput）最多提升 498%；prefill 阶段的 GPU 计算时间省下 29% 到 61%，开了 chunked prefill 的 vLLM 的 GPU 开销是 Mooncake 的 2 到 3 倍。",
+              },
+            ],
+          },
+          {
+            type: "论文",
+            title: "Mooncake: Trading More Storage for Less Computation — A KVCache-centric Architecture for Serving LLM Chatbot",
+            source: "FAST '25 · Ruoyu Qin et al.（Moonshot AI、清华）",
+            url: "https://www.usenix.org/conference/fast25/presentation/qin",
+            minutes: 40,
+            optional: true,
+            scope: "从页面上的 PDF 链接读 FAST 版本。读第 1 节、§2.2（复用 KV cache 需要多少带宽才划算）、§3.1（一个请求的四个步骤）和 §3.3（prefill 池为什么用 chunked pipeline parallelism，而不是跨机 TP）。§3.2 传输引擎的细节、第 4 节调度、第 5 节实验挑着看。arXiv 2407.00079 是另一个版本，标题和数字都不同，引用数字时以 FAST 版为准。",
+            why: "论文补充了演讲没展开的部分：KV 按层流式传输、和 prefill 重叠，以及长上下文 prefill 跨机时为什么选 PP 而不是 TP。这把本周期前半段的 TP / PP 取舍和 PD 分离连了起来。",
+            selfTest: [
+              {
+                q: "一个请求在 Mooncake 里经过哪四步？KV 传输的延迟怎样隐藏？",
+                a: "一是 KV cache 复用：选中的 prefill 节点从远端 CPU 内存把可复用的前缀 KV 读进显存。二是增量 prefill：只算没命中的 token，超过阈值（通常大于 1000 token）就分块流水执行。三是 KV 传输：和增量 prefill 重叠进行，把每一层新生成的 KV 流式写到目标 decode 节点的 CPU 内存。四是 decode：KV 全部到达后，请求以 continuous batching 的方式加入下一个 batch。",
+              },
+              {
+                q: "长上下文 prefill 需要多台机器时，Mooncake 为什么用 chunked pipeline parallelism，而不是把 TP 扩到多机？",
+                a: "把 TP 扩到多机，每层要做两次昂贵的基于 RDMA 的 all-reduce，prefill 节点的 MFU 会明显下降。序列并行对短请求 MFU 低，而且跨机通信频繁，会和 KV 传输抢网络。CPP 把一个请求的输入切成 chunk，交给流水线上的不同节点，只在 stage 边界跨机通信，容易和计算重叠，对短请求也没有明显开销。",
+              },
+              {
+                q: "复用 KV cache 什么时候比重新计算更划算？",
+                a: "复用要把前缀 KV（大小为 p × l × (2 × d / gqa) × s）读进显存，只有加载带宽 B 相对于算力 G 足够大时 TTFT 才会变好。论文按 Llama 3 70B、前缀 8192 token 算：8×A800 的机器至少要 6 GB/s，8×H800 要 19 GB/s；实测每台 A800 HGX 用满一张 100 Gbps 网卡就够。模型越大（d 越大），这个条件越容易满足。",
+              },
+            ],
+          },
+          {
+            type: "文章",
+            title: "Day 6: One More Thing, DeepSeek-V3/R1 Inference System Overview",
+            source: "DeepSeek · open-infra-index",
+            url: "https://github.com/deepseek-ai/open-infra-index/blob/main/202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md",
+            minutes: 20,
+            scope: "全文约 7 KB，连图一起读完。重点：为什么要做大规模跨节点 EP；prefill 和 decode 两个阶段各用多大的 EP 和 DP；用两个 micro-batch 让通信和计算重叠；三种负载均衡器各自平衡什么；最后的线上统计和成本、利润估算。文中链接的 profile-data 仓库不用看。注意 DeepSeek-V3 技术报告 §3.4 写的是另一套部署（decode 单元 40 个节点、320 张卡，attention 用 TP4），本文是 2025 年 2 月的线上配置，两者不同，以本文为准。",
+            why: "把本周期的三件事放进一个真实系统：MoE、大规模 EP 和 PD 分离。文章短，数字具体，是面试里常被提到的案例。",
+            selfTest: [
+              {
+                q: "DeepSeek 为什么要用大规模跨节点 EP？它带来了哪两方面的复杂度？",
+                a: "V3 / R1 每层 256 个专家只激活 8 个，非常稀疏，要让每个专家分到足够大的 batch，总 batch 必须非常大。EP 一方面扩大了 batch，提高矩阵乘的效率和吞吐；另一方面每张卡只放少数专家，访存少，延迟低。代价是引入了跨节点通信，要设计好让通信和计算重叠；多节点也意味着要做数据并行，并在各 DP 实例之间做负载均衡。",
+              },
+              {
+                q: "prefill 和 decode 的部署单元各多大？每张卡放几个专家？attention 怎么并行？",
+                a: "prefill：路由专家 EP32，MLA 和共享专家 DP32，一个单元 4 个节点，带 32 个冗余路由专家，每张卡 9 个路由专家加 1 个共享专家。decode：EP144、DP144，一个单元 18 个节点，同样 32 个冗余专家，每张卡 2 个路由专家加 1 个共享专家。我的验算：256 + 32 = 288 = 32 × 9 = 144 × 2。attention（MLA）用的是 DP，不是 TP。",
+              },
+              {
+                q: "怎样隐藏 EP 的通信开销？",
+                a: "把一个 batch 拆成两个 micro-batch（dual-batch overlap）。prefill 时两个 micro-batch 交替执行，一个的通信藏在另一个的计算后面。decode 阶段各步耗时不均衡，所以把 attention 再拆成两步，用 5 级流水实现通信和计算的重叠。",
+              },
+              {
+                q: "三个负载均衡器分别平衡什么？为什么这么重要？",
+                a: "prefill 均衡器：各 DP 实例的请求数和序列长度不同，要平衡 core-attention 的计算量和每张卡的输入 token 数（dispatch 发送量）。decode 均衡器：平衡各卡的 KV cache 用量（对应 attention 计算）和请求数。EP 均衡器：有些专家天生负载高，要让各卡的专家计算量均衡，也就是让各卡 dispatch 接收量的最大值尽量小。任何一张卡过载都会拖慢整个系统，其他卡只能空等。",
+              },
+              {
+                q: "文中的线上数字有哪些值得记住？",
+                a: "统计的 24 小时内，V3 和 R1 共输入 608B token，其中 342B（56.3%）命中磁盘上的 KV cache；输出 168B token，平均输出速度 20 到 22 token/s。每台 H800 节点在 prefill 时平均约 73.7k token/s 输入（含缓存命中），decode 时约 14.8k token/s 输出。节点占用峰值 278 个，平均 226.75 个，每节点 8 张 H800，按每卡每小时 2 美元算，日成本 87,072 美元。若全部按 R1 定价计费，理论日收入 562,027 美元，成本利润率 545%，实际收入要低得多。",
+              },
+            ],
+          },
+          {
+            type: "文档",
+            title: "vLLM Docs: Parallelism and Scaling",
+            source: "vLLM",
+            url: "https://docs.vllm.ai/en/stable/serving/parallelism_scaling/",
+            minutes: 20,
+            optional: true,
+            scope: "本页读 Distributed inference strategies for a single-model replica 和 Single-node deployment 两节；Ray 集群搭建、GPUDirect RDMA 配置等运维内容留到 C10。再读同一站点的两页：Expert Parallel Deployment（/en/stable/serving/expert_parallel_deployment/）中 Single Node Deployment 下的 Configuration、Layer Behavior with EP Enabled 和 Example Command，跳过依赖安装和各种 all-to-all 后端；Disaggregated Prefilling（/en/stable/features/disagg_prefill/）开头的 Why disaggregated prefilling 一节。以 2026 年 12 月的 stable 文档（v0.34）为准。",
+            why: "学完概念后，对照 vLLM 的参数看它们在引擎里怎么用：`--tensor-parallel-size`、`--pipeline-parallel-size`、`--enable-expert-parallel` 和 `--kv-transfer-config`。C7 动手部署时会用到。",
+            selfTest: [
+              {
+                q: "按 vLLM 文档，模型一张卡放不下时怎样设置 TP 和 PP？机内 GPU 之间没有 NVLink 时呢？",
+                a: "单机多卡放得下就只用 TP，`tensor_parallel_size` 设为卡数。单机放不下就 TP 加 PP：TP 设为每台机器的卡数，PP 设为机器数，例如 2 台 8 卡机器用 TP 8、PP 2。卡数不能均分模型时可以改用 PP，因为它按层切，支持不均匀切分。如果机内 GPU 之间没有 NVLink（比如 L40S），文档建议用 PP 代替 TP，吞吐更高、通信更少。",
+              },
+              {
+                q: "vLLM 开启 `--enable-expert-parallel` 后，MoE 层和 attention 层分别怎样并行？",
+                a: "EP 的大小自动等于 TP × DP。专家层分布在所有 EP rank 上。attention 层在 TP = 1 时在各 DP rank 上各放一份完整副本，TP > 1 时在每个 DP 组内按 TP 切分。例如 TP 2、DP 4 共 8 张卡：专家层组成大小为 8 的 EP 组，attention 在 4 个 DP 组里各做 TP 2。不开 EP 时，MoE 层按大小为 TP × DP 的 TP 来切，和稠密模型一样。",
+              },
+              {
+                q: "vLLM 文档怎样描述 PD 分离的好处？它说 PD 分离“不提高吞吐”，这和 DistServe 的结论矛盾吗？",
+                a: "文档给了两个理由：可以分别调 TTFT 和 ITL，比如两边用不同的 TP、PP；可以控制尾部 ITL，避免 decode 过程中被插入 prefill。chunked prefill 配上合适的 chunk 大小也能做到，但实际中很难选对，所以 PD 分离更可靠。文档明确写着 PD 分离不提高吞吐。这和 DistServe 不矛盾：DistServe 提高的是满足 SLO 前提下的每卡 goodput，不是不限延迟时的原始吞吐（这是我的解读）。",
+              },
+            ],
+          },
         ],
       },
 
