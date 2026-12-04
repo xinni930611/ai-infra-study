@@ -1216,8 +1216,8 @@ window.STUDY_PLANS = [
                 a: "每一步的延迟约等于（权重 + B × 每个序列的 KV cache）÷ 显存带宽，吞吐 = B ÷ 延迟。B = 1 时约 8 ms 生成一个 token，每秒约 124 个。B 增大后吞吐上升、延迟变差，而且吞吐的增长越来越慢。B = 256 时显存约需 240 GB，单卡放不下。另外，复制 M 份模型并行服务，延迟不变，吞吐变成 M 倍。",
               },
               {
-                q: "TTFT 主要由哪个阶段决定？课上建议 prefill 和生成分别用什么样的 batch？",
-                a: "TTFT 基本就是 prefill 的时间。prefill 用较小的 batch，让第一个 token 更快出来。生成阶段用较大的 batch，提高吞吐。",
+                q: "TTFT 主要由哪个阶段决定？课上说 batch 大小对 TTFT 和吞吐各有什么影响？为什么拼 batch 对 prefill 和对生成的效果不一样？",
+                a: "TTFT 基本就是 prefill 的时间，课上说它是算力受限的，想降低 TTFT 可以减小 batch，想提高吞吐就要增大 batch，两者是权衡。原因在于两个阶段的瓶颈不同：prefill 一个 prompt 就能把算力用满，一步里塞进的 prompt token 越多，这一步越慢，大家的 TTFT 都变长，吞吐却不会提高；生成阶段受带宽限制，batch 越大，读一次权重服务的请求越多，吞吐提高很多，代价是每一步稍慢。实际系统里，vLLM 每一步设一个 token 预算，先放所有 decode 请求，剩下的预算给 prefill，长 prompt 切块分几步做（chunked prefill，C4）；PD 分离则把两个阶段放到不同的 GPU 上分别配置（C9）。",
               },
               {
                 q: "MHA、MQA、GQA 有什么区别？GQA 对推理有什么好处？",
