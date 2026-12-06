@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { request } from "node:http";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,9 +23,9 @@ after(() => new Promise((resolve, reject) => {
   server.close((error) => error ? reject(error) : resolve());
 }));
 
-function get(path, method = "GET", targetPort = port) {
+function get(path, method = "GET", targetPort = port, { headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
-    const req = request({ hostname: "127.0.0.1", port: targetPort, path, method }, (res) => {
+    const req = request({ hostname: "127.0.0.1", port: targetPort, path, method, headers }, (res) => {
       const chunks = [];
       res.on("data", (chunk) => chunks.push(chunk));
       res.on("end", () => resolve({
@@ -36,7 +36,7 @@ function get(path, method = "GET", targetPort = port) {
       res.on("error", reject);
     });
     req.on("error", reject);
-    req.end();
+    req.end(body);
   });
 }
 
@@ -89,9 +89,56 @@ test("does not serve private files, directories or traversal paths", async () =>
     "/assets/%2e%2e%5c.git%5cconfig",
     "/assets/app.js::$DATA",
     "/assets/app.js%00",
+    "/.local/progress.json",
   ]) {
     assert.equal((await get(path)).status, 404, path);
   }
+});
+
+test("saves progress to a file and reads it back", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "study-progress-test-"));
+  const progressFile = join(dir, "nested", "progress.json");
+  const progressServer = createStudyServer(undefined, { progressFile });
+  t.after(async () => {
+    await new Promise((resolve) => progressServer.close(resolve));
+    await rm(dir, { recursive: true, force: true });
+  });
+  progressServer.listen(0, "127.0.0.1");
+  await once(progressServer, "listening");
+  const p = progressServer.address().port;
+  const json = { "Content-Type": "application/json" };
+  const put = (data, headers = json) => get("/api/progress", "PUT", p, { headers, body: JSON.stringify(data) });
+
+  const empty = await get("/api/progress", "GET", p);
+  assert.equal(empty.status, 200);
+  assert.deepEqual(JSON.parse(empty.body), { updatedAt: null, progress: {} });
+
+  const first = { updatedAt: "2026-12-05T00:00:00.000Z", progress: { plan: { known: { "术语": "2026-11-28T00:00:00Z" } } } };
+  assert.equal((await put(first)).status, 200);
+  assert.deepEqual(JSON.parse((await get("/api/progress", "GET", p)).body), first);
+  assert.deepEqual(JSON.parse(await readFile(progressFile, "utf8")), first);
+
+  const second = { updatedAt: "2026-12-06T00:00:00.000Z", progress: { plan: { completed: { c1: "x" } } } };
+  assert.equal((await put(second)).status, 200);
+  assert.deepEqual(JSON.parse(await readFile(progressFile, "utf8")), second);
+  assert.deepEqual(JSON.parse(await readFile(`${progressFile}.bak`, "utf8")), first);
+
+  for (const [data, headers, status] of [
+    [{ progress: {} }, json, 400],
+    [{ updatedAt: "not a date", progress: {} }, json, 400],
+    [{ updatedAt: first.updatedAt, progress: [] }, json, 400],
+    [second, { "Content-Type": "text/plain" }, 415],
+    [second, { ...json, Origin: "http://evil.example" }, 403],
+    [{ updatedAt: first.updatedAt, progress: { big: "x".repeat(1_000_001) } }, json, 413],
+  ]) {
+    assert.equal((await put(data, headers)).status, status, JSON.stringify(headers));
+  }
+  const invalid = await get("/api/progress", "PUT", p, { headers: json, body: "{" });
+  assert.equal(invalid.status, 400);
+  const post = await get("/api/progress", "POST", p);
+  assert.equal(post.status, 405);
+  assert.equal(post.headers.allow, "GET, HEAD, PUT");
+  assert.deepEqual(JSON.parse(await readFile(progressFile, "utf8")), second);
 });
 
 test("does not follow a directory link outside the public root", async (t) => {

@@ -1434,6 +1434,37 @@ window.STUDY_PLANS = [
         materials: [
           {
             type: "视频",
+            title: "How LLM Serving Actually Works（批处理与调度片段）",
+            source: "Jia-Bin Huang（马里兰大学）· 2026",
+            url: "https://www.youtube.com/watch?v=T4SRu-trimA&t=361s",
+            minutes: 6,
+            scope: "看 6:01 到 11:58，约 6 分钟。6:01–7:49 用 Llama 3.1 8B 在 H100 上的数字回顾 C3：prefill 受算力限制，decode 受带宽限制，单个请求 decode 最多每秒约 210 个 token，GPU 算力 99% 以上的时间闲着。7:49–8:54 讲 scheduler 为什么要拼 batch，以及简单 batch 的问题。8:54–9:46 是 Orca 的 continuous batching 和按优先级调度。9:46–10:49 是 Sarathi-Serve 的 chunked prefill 和它的代价。10:49–11:58 是 goodput 和 PD 分离，属于 C9，先有个印象。前 6 分钟讲 KV cache，C2、C3 已经学过；11:58 以后的内容分散在 C5 到 C9 的第一项材料里。链接会从 6:01 开始播放。",
+            why: "马里兰大学 Jia-Bin Huang 的动画讲解，2026 年 11 月发布，以 vLLM 和 SGLang 为例把推理服务从头到尾讲了一遍，C4 到 C9 每个周期的第一项都是它的对应片段。这 6 分钟用动画把本周期的三件事串起来：continuous batching、chunked prefill，以及 prefill 和 decode 为什么会互相干扰。先看它，再看后面两位原作者的演讲会轻松很多。视频里的数字和 C3 的估算方法一致。",
+            selfTest: [
+              {
+                q: "视频里 Llama 3.1 8B 在 H100 上，prefill 1000 个 token 和 decode 1 个 token 的计算量各是多少？为什么一个受算力限制、一个受带宽限制？",
+                a: "两者都要把约 16 GB 的权重读一遍。prefill 1000 个 token 约 16 万亿次运算，每个字节对应的计算足够多，是算力受限。decode 1 个 token 只有约 160 亿次运算，少了 1000 倍：读 16 GB 至少要 4.8 ms，计算只要约 1/50 ms，是带宽受限。所以单个请求 decode 最多每秒约 210 个 token，GPU 算力 99% 以上的时间闲着。",
+              },
+              {
+                q: "scheduler 拼 batch 为什么能提高吞吐？简单的 batch 有什么问题？",
+                a: "每一步 decode 都要读一遍权重，拼 batch 后这一次读取服务整批请求，吞吐随 batch 增大，直到算力用满，H100 上约 300 个请求。简单的 batch 要等整批里最长的回答结束：已经结束的位置空着，新请求只能在外面等这一批跑完。",
+              },
+              {
+                q: "continuous batching 的核心思想是什么？空出来的位置给哪个等待的请求？",
+                a: "每一步 decode 都重新组 batch：结束的请求马上离开，等待的请求马上补上空位，batch 一直是满的，GPU 一直有活干。默认先来先服务，也可以按优先级，比如交互式聊天优先于夜间的批处理任务，vLLM 支持按优先级调度。",
+              },
+              {
+                q: "batch 满载运行时来了一个几千 token 的新 prompt，会出什么问题？chunked prefill 怎么缓解，代价是什么？",
+                a: "这个 prefill 运行期间，batch 里所有正在 decode 的请求都要等，它们的 token 间隔突然变长。chunked prefill 把长 prompt 切成每块几百个 token，和 decode 放在一起跑，token 间隔就降回来了。代价是每块 prefill 仍会拖慢同一步的 decode，而这个 prompt 本身要更久才能处理完。根源是 prefill 受算力限制、decode 受带宽限制，在同一张卡上需求相反。",
+              },
+              {
+                q: "什么是 goodput？大规模部署为什么把 prefill 和 decode 分到两组 GPU 上？",
+                a: "TTFT 和 token 间隔都达标的请求才计入 goodput，也就是服务得好的请求的速率。分开以后，prefill 那组处理 prompt，算完把 KV cache 通过网络传给 decode 那组接着生成，两组可以按各自的任务分别配置。视频引用的数字：DistServe 能多服务 7.4 倍的请求，或者满足严 12.6 倍的延迟目标；微软的 Splitwise 吞吐高 1.4 倍、成本低 20%。这部分在 C9 详细学。",
+              },
+            ],
+          },
+          {
+            type: "视频",
             title: "Stanford CS336 Spring 2025 · Lecture 10: Inference",
             source: "Stanford CS336 · Percy Liang",
             url: "https://www.youtube.com/watch?v=fcgPYo3OtV0&t=4650s",
@@ -1520,8 +1551,9 @@ window.STUDY_PLANS = [
             source: "LLM Inference Handbook",
             url: "https://handbook.modular.com/inference-optimization/static-dynamic-continuous-batching/",
             minutes: 20,
+            optional: true,
             scope: "大纲里的 Handbook 对应章节，读全文。先在顶部的 Batching Strategy Simulator 里切换 Static、Dynamic、Continuous 三种策略，对照下方的表格。然后读 Static、Dynamic、Continuous 三节。Chunked prefill 一节先读一遍，玩一下里面的 Chunked Prefill Scheduler，下一项 Sarathi-Serve 的演讲会讲透。最后的 FAQ 讲 padding 和 ragged tensor，对照 Orca 的展平做法读。",
-            why: "三种 batching 的对比这一页讲得最完整，尤其是两个演讲都没讲的 dynamic batching。和 C3 用的是同一本 Handbook。",
+            why: "三种 batching 的对比这一页讲得最完整，尤其是两个演讲都没讲的 dynamic batching。static 和 continuous 的区别第一项的动画已经讲过，所以列为选读：想弄清 dynamic batching、或者想玩一下页面里的模拟器时再看。和 C3 用的是同一本 Handbook。",
             selfTest: [
               {
                 q: "static、dynamic、continuous batching 分别在什么时候开始处理？短请求要不要等最慢的那个？两批之间 GPU 会不会空闲？",
@@ -1699,6 +1731,33 @@ window.STUDY_PLANS = [
         ready: true,
         goal: "理解 KV cache 的显存碎片问题，以及 PagedAttention 如何借鉴操作系统的分页思想解决它。",
         materials: [
+          {
+            type: "视频",
+            title: "How LLM Serving Actually Works（显存管理片段）",
+            source: "Jia-Bin Huang（马里兰大学）· 2026",
+            url: "https://www.youtube.com/watch?v=T4SRu-trimA&t=718s",
+            minutes: 4,
+            scope: "看 11:58 到 15:23，约 3.5 分钟。11:58–13:02 估算 KV cache 要多少显存，以及早期系统按最大长度预留造成的浪费。13:02–13:40 回顾操作系统的虚拟内存。13:40–14:40 是 PagedAttention：按块分配、block table、attention kernel 按表读取 K 和 V。14:40–15:23 讲显存满了怎么办：暂停请求、之后重算恢复。链接会从 11:58 开始播放。",
+            why: "C4 看过的那个动画视频的下一段。先用 3 分多钟看懂 PagedAttention 借用了操作系统的哪个思路，再看下面原作者的演讲和 vLLM 的架构文档。",
+            selfTest: [
+              {
+                q: "H100 跑 Llama 3.1 8B，视频估算 KV cache 能放多少个 token？为什么说 KV cache 的显存是推理服务的“货币”？",
+                a: "80 GB 去掉 16 GB 权重，约剩 60 GB，能放约 45 万个 token，相当于约 110 个 4000 token 的对话，或者只有 3 个 128K 上下文的 agent。KV cache 能放多少直接决定 batch 能开多大，也就决定了吞吐。",
+              },
+              {
+                q: "早期系统怎样给 KV cache 分配显存？浪费有多严重？",
+                a: "每个请求的缓存每一步长一个 token，事先不知道最后会有多长，早期系统就按最长可能的回答预留空间，大部分都空着。vLLM 测量这类系统时，只有 20% 到 38% 的 KV 显存真正存着 token。",
+              },
+              {
+                q: "PagedAttention 怎样借用操作系统虚拟内存的思路？浪费降到了多少？",
+                a: "把每个请求的缓存切成固定大小的块，比如每块 16 个 token，上一块满了才分配新块。block table 像页表，记录每一块在显存里的位置，所以一个请求的块可以分散在显存的任何地方，attention kernel 按表去取 K 和 V。浪费只剩每个请求最后一块没填满的部分，vLLM 的 KV 显存利用率超过 96%，能放下更多请求，吞吐提高 2 到 4 倍。两个请求的开头相同时，block table 还能让它们指向同一个块。",
+              },
+              {
+                q: "回答到一半显存满了怎么办？vLLM 现在怎样恢复被暂停的请求？",
+                a: "暂停优先级最低的请求，释放它的块给其他请求用。等显存空出来，再从中断的地方继续：vLLM 用一次 prefill 重算它的 KV cache。以前还有一种做法，是把它的块换出到 CPU 内存，之后再换回来。",
+              },
+            ],
+          },
           {
             type: "视频",
             title: "Stanford CS336 Spring 2025 · Lecture 10: Inference（PagedAttention 片段）",
@@ -1888,6 +1947,41 @@ window.STUDY_PLANS = [
         ready: true,
         goal: "理解多个请求如何共享相同前缀的 KV cache，以及它对路由策略的影响。",
         materials: [
+          {
+            type: "视频",
+            title: "How LLM Serving Actually Works（前缀缓存与路由片段）",
+            source: "Jia-Bin Huang（马里兰大学）· 2026",
+            url: "https://www.youtube.com/watch?v=T4SRu-trimA&t=923s",
+            minutes: 10,
+            scope: "分两段看，约 10 分钟。第一段 15:23 到 24:08：15:23 列举共享前缀的常见场景（系统提示、多轮对话、few-shot、agent 等）；16:40 是 vLLM 按块算哈希的 Automatic Prefix Caching；17:47 是 SGLang 的 RadixAttention；19:03 讲缓存满了怎么淘汰，以及把缓存延伸到 CPU 内存和磁盘的 HiCache；20:45 讲按最长前缀优先的 cache-aware 调度；22:56 是实验结果和公平性问题。第二段 39:10 到 40:21：有多个 replica 时，cache-aware router 把请求发到已经缓存了它前缀的 replica 上。24:08 到 26:38 讲结构化输出，不在本课程范围内，可以跳过。链接会从 15:23 开始播放。",
+            why: "同一个动画视频的对应片段。把 vLLM 的哈希块和 SGLang 的 radix tree 两种做法放在一起比较，还讲了缓存感知的调度和路由，正好是本周期的三块内容。笔记第 20 节讨论过的 get(tokens)，这里有动画版。",
+            selfTest: [
+              {
+                q: "为什么两个请求只要开头相同，这段前缀的 K、V 就完全一样？共享前缀有哪些常见场景？",
+                a: "一个 token 的 K、V 只取决于它前面的 token。常见场景：聊天机器人每个请求前面都是同样的系统提示；多轮对话每轮都重发全部历史；few-shot 每个问题前面都是同样的示例；self-consistency 把同一个问题采样多次；agent 复用模板和之前的调用。视频提到，Chatbot Arena 上某个模型 74% 的 prompt token 已经在缓存里。",
+              },
+              {
+                q: "vLLM 的 Automatic Prefix Caching 怎样查找缓存？它有什么局限？",
+                a: "每个装满的块算一个哈希，哈希里包含前一块的哈希，所以一个哈希代表到这一块为止的整段前缀；同样的文字接在不同的开头后面，哈希也不同。一张哈希表把哈希映射到显存里的块。新请求逐块算哈希、查表，直到第一次没命中为止。简单又快，但只能整块匹配：匹配在一块的中间断开时，这一整块都要重算。",
+              },
+              {
+                q: "SGLang 的 RadixAttention 怎样组织缓存？新请求在一条边的中间分叉时怎么办？",
+                a: "用 radix tree：先看 trie，每个节点是一个 token，序列就是从根出发的一条路径；再把没有分叉的链压成一条边。每条边指向这些 token 在显存里的 KV cache，粒度到单个 token。新请求沿树往下匹配，匹配到的都是命中，prefill 只算剩下的部分。在一条边的中间分叉时，把这条边拆成两段，新分支挂在拆开的地方。树的操作在 CPU 上做，KV cache 留在 GPU 上。",
+              },
+              {
+                q: "缓存满了怎么淘汰？HiCache 做了什么改进？",
+                a: "淘汰最久没用的叶子节点，所以共享的祖先节点要等下面所有分支都被淘汰后才会被淘汰；正在被请求使用的节点有引用计数保护，不会被淘汰。被淘汰的前缀下次只能重新 prefill。HiCache 把 radix tree 往下延伸到 CPU 内存、磁盘和共享存储，淘汰时复制到下一层而不是删除，再需要时一边计算一边逐层加载回来，比重算便宜。视频引用 SGLang 的数字：吞吐最高提高 6 倍，TTFT 最多降低 80%。",
+              },
+              {
+                q: "为什么先来先服务会造成 cache thrashing？cache-aware 调度怎么解决，代价是什么？",
+                a: "假设缓存只放得下一个前缀，9 个请求分属 3 个前缀、混在一起排队。按到达顺序服务，就要在前缀之间来回切换，每次切换都把缓存里的前缀挤掉，9 个请求一共算了 9 次前缀。cache-aware 调度每一步先查每个等待的请求有多少前缀已经缓存，按命中长度排序，最长的先服务，相当于在树上深度优先地走，每个前缀只算一次，这个例子里只算 2 次。代价是公平性：总是优先命中多的，完全没命中的请求可能被一直推后，所以 SGLang 把它做成可选的策略。",
+              },
+              {
+                q: "有多个 replica 时，为什么随机分发请求会浪费缓存？cache-aware router 怎么做？",
+                a: "每个 replica 有自己的缓存，随机分发时，请求的前缀多半缓存在别的 replica 上。SGLang 的 cache-aware router 为每个 replica 维护一棵近似的 radix tree，把请求发到已经有它前缀的那个 replica，同时兼顾负载均衡。视频里 8 张 GPU、共享前缀的负载下，命中率从 20% 提高到 75%，吞吐提高 1.9 倍。",
+              },
+            ],
+          },
           {
             type: "视频",
             title: "Efficient LLM Inference with SGLang（只看 RadixAttention 部分）",
@@ -2189,6 +2283,29 @@ window.STUDY_PLANS = [
         ready: true,
         goal: "第一次在真实 GPU 上跑推理引擎，用数据验证前面学到的理论。",
         materials: [
+          {
+            type: "视频",
+            title: "How LLM Serving Actually Works（CUDA graph 与总结片段）",
+            source: "Jia-Bin Huang（马里兰大学）· 2026",
+            url: "https://www.youtube.com/watch?v=T4SRu-trimA&t=1850s",
+            minutes: 4,
+            scope: "分两段看，约 4 分钟。第一段 30:50 到 33:18：kernel 启动的开销和 CUDA graph、torch.compile 的 kernel 融合、SGLang 的 overlap scheduling。vLLM 启动日志里的 torch.compile 编译、捕获 CUDA graph，以及 --enforce-eager 参数，说的就是这些。第二段 40:21 到 41:42 是全片总结，最后提到每种优化至少改善 TTFT、每个输出 token 的时间、吞吐、goodput 四个指标中的一个，正是本周期压测要测的东西。链接会从 30:50 开始播放。",
+            why: "本周期第一次在真 GPU 上启动 vLLM，启动要等上一阵，日志里会出现编译和捕获 CUDA graph。这 2.5 分钟用动画讲清它们在做什么、为什么能让小 batch 的 decode 变快，读后面 Inside vLLM 那篇文章时更容易对上。",
+            selfTest: [
+              {
+                q: "batch 小的时候，GPU 为什么会等 CPU？CUDA graph 怎么解决，有什么限制？",
+                a: "一步 decode 由几百个小 kernel 组成，CPU 逐个启动，每次启动要几微秒。batch 小时整步只有几毫秒的 GPU 工作，GPU 算完一个 kernel 就在等下一个被启动。CUDA graph 先在捕获模式下跑一步，把所有 kernel 和输入按顺序录成一张图，之后 CPU 一次启动就能重放整张图。限制是录下来的形状和显存地址都是固定的，所以要为几种 batch size 各录一张，实际的 batch 补齐到最近的那一个，比如 5 个请求用 8 的那张图。attention 的形状随每个请求变化，vLLM 用 piecewise graph：attention 留在图外，只录它前后的部分。",
+              },
+              {
+                q: "torch.compile 和 overlap scheduling 各省掉了什么？",
+                a: "torch.compile 把一串小操作（比如归一化的几个步骤）融合成一个 kernel，只读一次输入、写一次结果，kernel 启动次数和显存往返都少了，视频里一层从 8 个 kernel 变成 5 个。overlap scheduling 让 CPU 在 GPU 跑当前这一步时就规划下一步，藏掉 CPU 做调度时 GPU 的空等，SGLang 默认开启，吞吐约提高 1.1 倍。",
+              },
+              {
+                q: "视频总结的四个指标是什么？它们和 prefill、decode 怎么对应？",
+                a: "TTFT、每个输出 token 的时间、吞吐和 goodput。视频 7:10 起讲过：prefill 对应 TTFT，decode 对应第一个 token 之后的出字速度；吞吐是所有用户加起来每秒生成多少 token；goodput 只统计 TTFT 和 token 间隔都达标的请求。这几个也是 vllm bench serve 输出的核心数字。",
+              },
+            ],
+          },
           {
             type: "视频",
             title: "[vLLM Office Hours #28] GuideLLM: Evaluate your LLM Deployments for Real-World Inference",
@@ -2515,6 +2632,33 @@ window.STUDY_PLANS = [
         materials: [
           {
             type: "视频",
+            title: "How LLM Serving Actually Works（投机解码、FlashAttention 与量化片段）",
+            source: "Jia-Bin Huang（马里兰大学）· 2026",
+            url: "https://www.youtube.com/watch?v=T4SRu-trimA&t=1598s",
+            minutes: 5,
+            scope: "分两段看，约 5 分钟。第一段 26:38 到 30:50：26:38 讲投机解码的思路；27:44 讲几种 drafter（小模型、Medusa、EAGLE、n-gram）；29:14 讲一步 decode 由很多 kernel 组成，以及 FlashAttention 怎样用 online softmax 避免写出分数矩阵，分页的 KV 又怎样在 kernel 里按 block table 读取。第二段 33:18 到 34:14：把 KV cache 和权重存成 8 位甚至 4 位，每一步要读的字节就少了。中间 30:50 到 33:18 的 CUDA graph 和 torch.compile 已在 C7 看过。链接会从 26:38 开始播放。",
+            why: "同一个动画视频的对应片段。本周期的三块内容（投机解码、FlashAttention、量化）都从“decode 受带宽限制”出发，这几分钟把它们串成一条线，再看 CS336 和 MIT 的长课。",
+            selfTest: [
+              {
+                q: "投机解码为什么能利用 decode 闲着的算力？输出质量会不会变差？",
+                a: "decode 受带宽限制，读一遍权重时算力大多闲着，所以大模型在一次前向里检查好几个 token，成本和生成一个差不多。做法是先由便宜的 drafter 猜后面几个 token，大模型一次前向验证全部，保留和它一致的最长一段，再加上一个自己生成的 token；第一个猜错之后的都丢掉。用 rejection sampling 时，输出的分布和只用大模型完全一样。",
+              },
+              {
+                q: "有哪几种 drafter？为什么 batch 满了以后收益会变小？",
+                a: "同系列的小模型，自回归地先跑几步；Medusa，给主模型加几个额外的头，每个头猜后面某一个位置，大模型按树形一起验证；EAGLE，一个很小的头，读大模型自己的 hidden state 提出一棵猜测树，视频里 Llama 3.1 8B 在一张 H100 上单个请求从每秒 158 提高到 373 个 token；n-gram，在 prompt 里找到最后几个词之前出现过的地方，直接复制后面的 token，适合改代码这类大量引用输入的场景。batch 满了，空闲的算力就少了，能花在猜测上的余量也就小了。",
+              },
+              {
+                q: "普通 attention 慢在哪里？FlashAttention 怎样做到不写出分数矩阵，结果还是精确的？",
+                a: "普通实现先算出全部分数，把整个分数矩阵写进显存，再读回来做 softmax；上下文长时，来回搬运比计算本身还贵。FlashAttention 把 Q、K、V 分块读进片上又小又快的存储，边读边做 softmax：每一行只记录当前的最大值和累加和，每来一块新的 K 就重新缩放。不需要一次拿到整行分数，结果是精确的 attention，显存读写只剩一小部分。推理服务里 K、V 存在分页的块里，FlashInfer 和分页版的 FlashAttention 在读每一块时按 block table 去找。",
+              },
+              {
+                q: "KV cache 从 16 位换成 8 位，有哪两层好处？",
+                a: "Llama 3.1 8B 每个 token 的 KV 从 128 KB 变成 64 KB：显存里能多放一倍的 token，batch 可以开得更大；每一步要读的字节也少了一半，decode 更快。权重也可以同样压到 8 位甚至 4 位，这就是量化。",
+              },
+            ],
+          },
+          {
+            type: "视频",
             title: "Stanford CS336 Spring 2025 · Lecture 5: GPUs",
             source: "Stanford CS336 · Tatsunori Hashimoto",
             url: "https://www.youtube.com/watch?v=6OBtO9niT00&t=381s",
@@ -2800,6 +2944,33 @@ window.STUDY_PLANS = [
         materials: [
           {
             type: "视频",
+            title: "How LLM Serving Actually Works（多卡并行片段）",
+            source: "Jia-Bin Huang（马里兰大学）· 2026",
+            url: "https://www.youtube.com/watch?v=T4SRu-trimA&t=2054s",
+            minutes: 5,
+            scope: "看 34:14 到 39:10，约 5 分钟。34:14 用 DeepSeek-V3 说明单卡放不下时的张量并行；35:13 讲 MLA 的 latent 缓存为什么没法按头切，以及 SGLang 的 data-parallel attention；36:13 讲 MoE 的专家层为什么成为 decode 的瓶颈，以及 wide expert parallelism 和负载均衡。PD 分离在 C4 看过的 10:49 到 11:58 讲过，可以重温。36:13 起 DeepSeek-V4.1-Flash 和 vLLM 集群的数字来自视频引用的 2026 年 10 月 vLLM 博客，没有单独核对。链接会从 34:14 开始播放。",
+            why: "同一个动画视频的对应片段。张量并行、data-parallel attention、专家并行，以及为什么 prefill 和 decode 两边的部署形状不同，几分钟内串成一条线，再看 CS336 的并行和 MoE 两课。",
+            selfTest: [
+              {
+                q: "DeepSeek-V3 为什么必须多卡部署？张量并行怎样切，每层要通信几次？用 GQA 时 KV cache 怎么分？",
+                a: "671B 参数，即使每个参数只占 1 字节也约 670 GB，一张 H200 只有 141 GB，要用一台 8 卡的机器（共 1128 GB）。张量并行把每个权重矩阵切成 8 片，每张卡乘自己那一片，再用 all-reduce 把部分结果加起来，每层两次。用 GQA 时 KV 头也按同样的方式分开，每张卡只缓存自己那几个头。",
+              },
+              {
+                q: "MLA 的 KV cache 为什么不适合张量并行？SGLang 怎么做？",
+                a: "MLA 把每个 token 每层的 K、V 压成一个 576 维的 latent 向量，每个 token 约 70 KB，标准的多头注意力约 4 MB。但这个向量没法按头切分，张量并行时每张卡都得存一份完整的缓存，同样的数据存 8 份。SGLang 让 attention 按数据并行的方式跑：每张卡处理自己的请求、只存自己的缓存，到专家层再合起来分工。8 张 H100 上 decode 吞吐提高 1.9 倍。",
+              },
+              {
+                q: "MoE 的专家层为什么会成为 decode 的瓶颈？wide expert parallelism 怎么缓解，又带来什么新问题？",
+                a: "每个 token 只选几个专家，但一个 batch 里有很多 token，各选各的，合起来几乎会用到全部专家，每个被用到的专家每一步都要读一遍权重；视频里 decode 一步中专家占 62% 的时间，attention 只占 13%。wide EP 把专家分散到很多张卡上，每张卡要读的权重变少，token 被发到持有它专家的卡上，算完再发回来；从 4 卡增加到 32 卡，每一步的专家时间从 13.4 ms 降到 6 ms。新问题是每一层都要同步，一张卡负载过重，其他卡都得等它，所以要统计哪些专家忙，移动或复制专家来平衡负载，视频里负载均衡度从 0.35 提高到 0.94。",
+              },
+              {
+                q: "视频说 prefill 和 decode 的部署形状很不一样，具体是什么样？",
+                a: "decode 受带宽限制，要靠很宽的专家并行把每张卡要读的权重摊薄；prefill 受算力限制，vLLM 只用两张卡一组来跑 prefill，容易保持同步。所以 prefill 池和 decode 池是两种完全不同的形状，这也是要把两者分开部署的又一个理由（最后一句是我的理解）。",
+              },
+            ],
+          },
+          {
+            type: "视频",
             title: "Stanford CS336 Spring 2025 · Lecture 7: Parallelism 1",
             source: "Stanford CS336 · Tatsunori Hashimoto",
             url: "https://www.youtube.com/watch?v=l1RJcDjzK8M",
@@ -3014,6 +3185,61 @@ window.STUDY_PLANS = [
               {
                 q: "文中的线上数字有哪些值得记住？",
                 a: "统计的 24 小时内，V3 和 R1 共输入 608B token，其中 342B（56.3%）命中磁盘上的 KV cache；输出 168B token，平均输出速度 20 到 22 token/s。每台 H800 节点在 prefill 时平均约 73.7k token/s 输入（含缓存命中），decode 时约 14.8k token/s 输出。节点占用峰值 278 个，平均 226.75 个，每节点 8 张 H800，按每卡每小时 2 美元算，日成本 87,072 美元。若全部按 R1 定价计费，理论日收入 562,027 美元，成本利润率 545%，实际收入要低得多。",
+              },
+            ],
+          },
+          {
+            type: "视频",
+            title: "SIGCOMM '25 · MegaScale-Infer: Efficient Mixture-of-Experts Model Serving with Disaggregated Expert Parallelism",
+            source: "ACM SIGCOMM '25 · Ruidong Zhu、Chao Jin 等（北京大学、字节跳动 Seed）",
+            url: "https://www.youtube.com/watch?v=eXHC8OpI2hk&t=19s",
+            minutes: 16,
+            scope: "看 0:19 到 15:58，约 16 分钟，之后是问答，可以跳过。0:19–1:50 回顾 MoE：每层用多个专家代替一个 FFN，每个 token 只走 top-k 个，模型变大而计算量不跟着线性增长。1:50–2:49 回顾 prefill 和 decode：decode 时 attention 受带宽限制，FFN 可以靠拼 batch 变成算力受限。2:49–4:16 现有做法：PD 分离和大规模专家并行（token 要用 all-to-all 发给各个专家，算完再收回来）。4:16–5:14 问题：decode 时 GPU 利用率低，一是 attention 本来就受带宽限制，二是 MoE 稀疏，每个专家只分到 batch 里的一部分 token。5:14–7:24 解法：把 attention 和 FFN 放到不同的节点上，两个好处和两个挑战。7:34–9:30 disaggregated expert parallelism 和 ping-pong pipeline，8:41 起用 4 个 micro-batch 的例子演示，建议暂停看图。9:38–11:30 部署方案搜索的约束、H20 和 L40S 的异构部署、M2N 通信库。11:30–14:28 实验结果。14:28–15:31 线上经验：近万张 GPU，专家和 attention 两边都有负载不均衡。演讲语速较快，建议打开字幕；12:33 口头说的 3.24 倍和 1.86 倍，论文里指的是单位成本的 decode 吞吐。链接会从 0:19 开始播放。",
+            why: "Attention-FFN 分离（attention 和 FFN 放到不同的 GPU 上）的代表工作，由作者在 SIGCOMM 2025 上讲。它把 C3 的四格 intensity 再往前推了一步：MoE 让每个专家只分到 batch 的一小部分 token，decode 时连 FFN 也变成带宽受限；把 attention 和专家分开以后，多个 attention 副本的 token 汇总给专家，专家的 batch 就够大了，两边还可以用不同的硬件。它建立在本周期的 PD 分离和大规模专家并行之上，是同一条思路的延伸。",
+            selfTest: [
+              {
+                q: "为什么 MoE 模型在 decode 时，连 FFN 都很难用满算力？用论文里 Mixtral 8x22B 在 A100 上的例子算一下。",
+                a: "每个专家只处理路由给它的那部分 token。A100 的算力 312 TFLOPS、带宽 2 TB/s，线性层一步要约 156 个 token 才能用满算力。Mixtral 8x22B 有 8 个专家，每个 token 选 2 个，batch 为 156 时每个专家平均只分到 156 × 2 ÷ 8 = 39 个 token，FFN 的理论利用率只有 25%。专家越多、越稀疏，问题越严重。dense 模型的 FFN 可以靠拼 batch 用满算力，MoE 的专家做不到。",
+              },
+              {
+                q: "把 attention 和 FFN 分到不同的节点上，有哪两个好处？",
+                a: "一是两边可以独立扩缩、用不同的并行方式：attention 按数据并行复制多份，每份处理自己的请求；专家按专家并行切分，每个专家接收所有 attention 副本发来的 token，batch 变大，FFN 从带宽受限变成算力受限。二是可以用异构硬件：attention 受带宽和显存容量限制，用单位成本带宽和容量高的 H20；专家受算力限制，用单位成本算力高的 L40S。",
+              },
+              {
+                q: "分开以后带来哪两个新问题？ping-pong pipeline 怎么解决第一个？",
+                a: "一是互相等待：每一层都要先算 attention 再算专家，一边在算时另一边闲着，还要等网络传输。二是通信量大：PD 分离每个请求只多一次传输，这种做法每一层要多两次（attention 发给专家、专家发回 attention），是 M 个 attention 节点到 N 个专家节点的 M2N 通信，用 NCCL 的中位延迟和尾延迟都太高，所以作者自己写了通信库。ping-pong pipeline 把一个 batch 切成几个 micro-batch，轮流在 attention 和专家之间传递，用别的 micro-batch 的计算盖住通信。演讲里的实验，网络带宽较高时 3 个 micro-batch 就能完全盖住，4 个没有额外收益。",
+              },
+              {
+                q: "attention 节点和专家节点的数量怎么配？配错了会怎样？",
+                a: "要让两边处理一个 micro-batch 的时间接近。attention 节点太少时，专家分到的 token 少、算得快，专家在等 attention，这时增加 attention 节点能提高吞吐而不增加延迟。超过某个点以后，专家的计算时间超过 attention，又不平衡了，延迟上升、吞吐下降。所以要按模型（专家数、top-k）、硬件和负载（序列长度）去搜索部署方案，目标是在满足 SLO 的前提下单位成本的吞吐最高。",
+              },
+              {
+                q: "实验和线上部署的主要结果是什么？这种做法的代价是什么？",
+                a: "同构集群上，单卡 decode 吞吐最高是 vLLM 的 7.11 倍、TensorRT-LLM 的 1.9 倍；H20 加 L40S 的异构集群上，单位成本的 decode 吞吐最高是两者（跑在 H20 上）的 3.24 倍和 1.86 倍。线上部署在近万张 GPU 的集群上，同样的流量成本降低 1.5 到 2 倍。代价是每一层都要跨节点通信：ping-pong 只能把通信藏在别的 micro-batch 的计算后面，不能降低单个 micro-batch 的单 token 延迟，为了用满 GPU 甚至会更慢一点。线上还发现专家负载很不均衡（decode 时比较稳定，prefill 时波动大），attention 节点也会因为序列长度不同而快慢不一，要按预估的执行时间来组 batch。",
+              },
+            ],
+          },
+          {
+            type: "论文",
+            title: "MegaScale-Infer: Serving Mixture-of-Experts at Scale with Disaggregated Expert Parallelism",
+            source: "Ruidong Zhu 等 · 字节跳动 Seed、北京大学 · SIGCOMM '25",
+            url: "https://arxiv.org/abs/2504.02263",
+            minutes: 40,
+            optional: true,
+            scope: "读第 1 节；§2.3（MoE 的稀疏为什么让 decode 时的 FFN 也受带宽限制，Mixtral 8x22B 在 A100 上的例子和利用率公式）；§4.1 ping-pong pipeline 的三个约束和 micro-batch 数的下限；§4.3 和 Table 3，异构部署怎样按单位成本的带宽和算力选卡；§7.2 的实验结果，包括这种做法对单 token 延迟的影响；第 8 节线上部署的经验。§4.2 的搜索算法、第 5 节通信库的实现细节可以跳过。arXiv 最新版的标题和 ACM 正式版（Efficient Mixture-of-Experts Model Serving with Disaggregated Expert Parallelism）略有不同，是同一篇论文。",
+            why: "演讲讲得比较快，论文把 MoE 稀疏带来的利用率问题、ping-pong 的条件和异构选卡的依据都写成了公式和表格，可以用 C3 的方法自己验算。",
+            selfTest: [
+              {
+                q: "论文给出的 FFN 理论利用率公式是什么？MoE 和 dense 模型差在哪里？",
+                a: "记 b 为一步的 token 数，F 为算力，B 为带宽。dense 模型是 util = min(B/F × b, 1)，MoE 是 min(topk/#expert × B/F × b, 1)。多出来的 topk/#expert 就是每个专家分到的 token 比例：专家越多、越稀疏，要用满算力需要的总 batch 就越大，而 batch 又受显存和延迟的限制。",
+              },
+              {
+                q: "ping-pong pipeline 要同时满足哪三个约束？为什么 micro-batch 至少要 3 个？",
+                a: "记 Ta、Te 为 attention 和专家处理一个 micro-batch 的计算时间，Tf = max(Ta, Te)，Tc 为单向通信时间，m 为 micro-batch 数。一是 Ta ≈ Te，减少层与层之间的空等；二是 Tc < Tf，一个 micro-batch 的通信时间要小于计算时间；三是 m × Tf ≥ 2 × (Tf + Tc)，一层里所有 micro-batch 的计算，要够盖住一个 micro-batch 走完这一层（算 attention、传过去、算专家、传回来）。由第三条得 m ≥ 2 × (1 + Tc/Tf)，而 0 < Tc/Tf < 1，所以至少要 3 个。",
+              },
+              {
+                q: "异构部署按什么选卡？为什么 vLLM 和 TensorRT-LLM 单独跑在 L40S 上效果不好？",
+                a: "attention 节点受带宽和显存容量限制，选单位成本带宽和容量高的卡（H20）；专家节点受算力限制，选单位成本算力高的卡（L40S）。同样的功耗下，L40S 算力更高，H20 带宽更高，所以异构部署也能提高单位功耗的吞吐。L40S 只有 48 GB 显存，卡间和机间通信也弱，两个基线在它上面都要多机部署，GPU 利用率很低；只把算力密集的专家放在 L40S 上，才能发挥它的长处。",
               },
             ],
           },

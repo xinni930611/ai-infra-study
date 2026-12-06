@@ -4,9 +4,17 @@
   const PLANS = window.STUDY_PLANS || [];
   const MNEMONICS = window.STUDY_MNEMONICS || {};
   const STORAGE_KEY = "study-site.progress.v1";
+  const UPDATED_KEY = "study-site.progress.updatedAt.v1";
+  const PROGRESS_API = "api/progress";
   const app = document.getElementById("app");
 
   // ---------------------------------------------------------------- progress
+  // localStorage is a cache. When the page is served by server.mjs, every change is also
+  // saved to the server's progress file, which survives browser data being cleared.
+
+  let serverAvailable = false;
+  let pendingPush = null;
+  let pushing = false;
 
   function loadAll() {
     try {
@@ -16,12 +24,107 @@
     }
   }
 
-  function saveAll(all) {
+  function writeLocal(all, updatedAt) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+      localStorage.setItem(UPDATED_KEY, updatedAt);
     } catch (_) {
-      /* storage unavailable: progress lives for this page load only */
+      /* storage unavailable: the server copy (if any) still gets the change */
     }
+  }
+
+  function saveAll(all) {
+    const updatedAt = new Date().toISOString();
+    writeLocal(all, updatedAt);
+    pushProgress(all, updatedAt);
+  }
+
+  // Sends only the latest snapshot; changes made while a request is in flight are coalesced.
+  function pushProgress(all, updatedAt) {
+    if (!serverAvailable) return;
+    pendingPush = JSON.stringify({ updatedAt: updatedAt, progress: all });
+    if (pushing) return;
+    pushing = true;
+    (async function () {
+      while (pendingPush) {
+        const body = pendingPush;
+        pendingPush = null;
+        try {
+          const response = await fetch(PROGRESS_API, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: body,
+            keepalive: body.length < 60000,
+          });
+          if (!response.ok) throw new Error("HTTP " + response.status);
+        } catch (error) {
+          console.warn("Progress was not saved to the server; this browser still has it.", error);
+        }
+      }
+      pushing = false;
+    })();
+  }
+
+  // Adds the marks that exist only in `extra` to a copy of `base`; existing entries are kept.
+  function mergeProgress(base, extra) {
+    const merged = JSON.parse(JSON.stringify(base));
+    Object.keys(extra).forEach(function (planId) {
+      const entry = (merged[planId] = merged[planId] || { completed: {} });
+      Object.keys(extra[planId] || {}).forEach(function (kind) {
+        const marks = extra[planId][kind];
+        if (!marks || typeof marks !== "object") return;
+        entry[kind] = entry[kind] || {};
+        Object.keys(marks).forEach(function (key) {
+          if (!(key in entry[kind])) entry[kind][key] = marks[key];
+        });
+      });
+    });
+    return merged;
+  }
+
+  // Loads the server copy once at startup. The newer copy wins; an empty browser never
+  // overwrites the server, browser-only progress is uploaded, and a browser that predates
+  // server sync (no timestamp) is merged with the server copy. Returns true if local changed.
+  async function syncWithServer() {
+    let remote;
+    try {
+      const response = await fetch(PROGRESS_API, { cache: "no-store" });
+      if (!response.ok) return false;
+      remote = await response.json();
+    } catch (_) {
+      return false;
+    }
+    serverAvailable = true;
+
+    const local = loadAll();
+    let localAt = null;
+    try {
+      localAt = localStorage.getItem(UPDATED_KEY);
+    } catch (_) {
+      /* storage unavailable */
+    }
+    const hasRemote =
+      remote && typeof remote.updatedAt === "string" && remote.progress && typeof remote.progress === "object";
+    const hasLocal = Object.keys(local).length > 0;
+
+    if (hasRemote && hasLocal && !localAt) {
+      const merged = mergeProgress(remote.progress, local);
+      const updatedAt = new Date().toISOString();
+      writeLocal(merged, updatedAt);
+      pushProgress(merged, updatedAt);
+      return JSON.stringify(merged) !== JSON.stringify(local);
+    }
+    if (hasRemote && (!hasLocal || Date.parse(remote.updatedAt) >= Date.parse(localAt))) {
+      const changed = JSON.stringify(remote.progress) !== JSON.stringify(local);
+      writeLocal(remote.progress, remote.updatedAt);
+      return changed;
+    }
+    if (hasLocal) {
+      const updatedAt = localAt || new Date().toISOString();
+      writeLocal(local, updatedAt);
+      pushProgress(local, updatedAt);
+    }
+    return false;
   }
 
   function completedMap(planId) {
@@ -743,4 +846,7 @@
 
   window.addEventListener("hashchange", render);
   render();
+  syncWithServer().then(function (changed) {
+    if (changed) render();
+  });
 })();

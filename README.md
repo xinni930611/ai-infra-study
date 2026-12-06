@@ -80,15 +80,21 @@ publishers, not mirrored. Internet access is needed to visit those resources.
 
 ### Progress and multiple computers
 
-Completion status and the terms marked as known or hard on flashcards stay in
-browser `localStorage`, under `study-site.progress.v1`. They are **not committed
-to Git, sent to the server or automatically synchronized across computers**. A
-new computer starts with fresh progress even though it has the same learning
-plan.
+Completion status and the terms marked as known or hard on flashcards are saved
+by the local server to `.local/progress.json` in this folder (the previous
+version is kept as `.local/progress.json.bak`). The browser keeps a copy in
+`localStorage` under `study-site.progress.v1`, so clearing browser data, a
+different port or switching between `localhost` and `127.0.0.1` no longer loses
+progress: the page reloads it from the file. On load the newer of the two copies
+wins; an empty browser never overwrites the file, progress that exists only in
+the browser is uploaded to it, and a browser that used the site before progress
+files existed is merged with the file instead of replacing it.
 
-Use the same browser and URL to retain local progress. `localhost`, `127.0.0.1`,
-different ports, and opening `index.html` directly all use different browser
-storage origins. Clearing browser data also clears progress.
+Use `npm start -- --progress-file <path>` to keep the file elsewhere, for example
+in a synced folder. `.local/` is ignored by Git, so progress is **not committed
+or automatically synchronized across computers**; copy the file to move it. When
+`index.html` is opened directly instead of through the server, progress stays in
+that browser only.
 
 ## Coding exercises
 
